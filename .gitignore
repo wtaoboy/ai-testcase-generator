@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+
+# Local runtime data & secrets
+.env
+data/
+logs/
+*.db
+*.sqlite3
+report.html
+assets/

@@ -1,0 +1,16 @@
+services:
+  ai-testcase-generator:
+    build: .
+    container_name: ai-testcase-generator
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env.example
+    environment:
+      APP_HOST: 0.0.0.0
+      APP_PORT: 8000
+      DATA_DIR: /app/data
+      DATABASE_URL: sqlite:////app/data/app.db
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped

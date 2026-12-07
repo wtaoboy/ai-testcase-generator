@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Testcase Generator - 智能测试设计与质量评估平台</title>
+  <link rel="stylesheet" href="/static/styles.css?v=1.0.1" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">ATG</span>
+      <div>
+        <h1>AI Testcase Generator</h1>
+        <p class="subtitle">AI 智能自动化测试设计与质量评估平台（本地版）</p>
+      </div>
+    </div>
+    <div class="topbar-meta">
+      <span id="health-badge" class="badge badge-neutral">连接中...</span>
+      <button id="btn-open-config" class="btn btn-ghost">⚙ 模型配置</button>
+      <a class="btn btn-ghost" href="/docs" target="_blank" rel="noopener">API 文档</a>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <h2>测试项目</h2>
+        <button id="btn-new-project" class="btn btn-primary btn-sm">+ 新建</button>
+      </div>
+      <div id="project-list" class="project-list"></div>
+      <div class="sidebar-footer">
+        <p class="hint">支持 PDF / DOCX / XLSX / CSV / TXT / MD 需求解析与本地离线运行。</p>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div id="empty-state" class="card empty-state">
+        <h2>欢迎使用 AI Testcase Generator</h2>
+        <p>请先在左侧创建一个测试项目，然后上传需求文档或粘贴需求文本，即可体验完整的“需求解析 → 测试点分析 → 用例生成 → 质量评估 → 导出与代码生成”闭环。</p>
+        <button id="btn-empty-create" class="btn btn-primary">创建第一个项目</button>
+      </div>
+
+      <div id="workspace" class="workspace hidden">
+        <div class="workspace-header card">
+          <div>
+            <h2 id="current-project-name"></h2>
+            <p id="current-project-desc" class="muted"></p>
+            <div class="meta-row">
+              <span id="current-project-id" class="tag"></span>
+              <span id="current-project-stack" class="tag"></span>
+              <span id="current-project-model" class="tag"></span>
+            </div>
+          </div>
+          <div class="header-actions">
+            <button id="btn-refresh" class="btn btn-ghost">刷新数据</button>
+            <button id="btn-delete-project" class="btn btn-danger">删除项目</button>
+          </div>
+        </div>
+
+        <nav class="tabs" id="nav-tabs">
+          <button class="tab active" data-tab="dashboard">概览与追溯</button>
+          <button class="tab" data-tab="requirements">需求解析</button>
+          <button class="tab" data-tab="testpoints">测试点</button>
+          <button class="tab" data-tab="testcases">测试用例</button>
+          <button class="tab" data-tab="quality">质量评估</button>
+          <button class="tab" data-tab="suites">自动化代码</button>
+          <button class="tab" data-tab="executions">测试执行</button>
+          <button class="tab" data-tab="repairs">AI 修复</button>
+          <button class="tab" data-tab="mutation">变异测试</button>
+          <button class="tab" data-tab="reports">报告中心</button>
+        </nav>
+
+        <!-- Dashboard -->
+        <section id="tab-dashboard" class="tab-panel active">
+          <div class="kpi-grid" id="kpi-grid"></div>
+          <div class="card">
+            <div class="card-header">
+              <h3>需求 → 测试点 → 用例追溯矩阵</h3>
+              <span class="muted small" id="coverage-note"></span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>需求 ID</th>
+                    <th>需求标题</th>
+                    <th>模块</th>
+                    <th>优先级</th>
+                    <th>测试点数</th>
+                    <th>用例数（已审核）</th>
+                    <th>覆盖状态</th>
+                  </tr>
+                </thead>
+                <tbody id="traceability-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card">
+            <h3>最近操作历史</h3>
+            <ul id="history-list" class="history-list"></ul>
+          </div>
+        </section>
+
+        <!-- Requirements -->
+        <section id="tab-requirements" class="tab-panel">
+          <div class="grid-2">
+            <div class="card">
+              <h3>方式一：上传需求文档</h3>
+              <p class="muted small">选择本地文件后，点击下方按钮解析（支持 .pdf / .docx / .xlsx / .csv / .txt / .md，最大 10MB）</p>
+              <form id="upload-form" class="stack" novalidate>
+                <input type="file" id="req-file-input" accept=".pdf,.docx,.xlsx,.csv,.txt,.md" />
+                <button type="submit" id="btn-upload-parse" class="btn btn-primary">上传并解析该文档</button>
+                <div id="upload-status" class="form-feedback hidden"></div>
+              </form>
+            </div>
+            <div class="card">
+              <h3>方式二：粘贴 Markdown / 文本需求</h3>
+              <p class="muted small">在下方文本框粘贴需求内容后，点击下方按钮解析</p>
+              <form id="paste-form" class="stack" novalidate>
+                <input type="text" id="paste-source-name" value="manual_requirement.md" placeholder="来源文件名" />
+                <textarea id="paste-content" rows="5" placeholder="# 用户模块&#10;## 用户登录&#10;- 前置条件：账号已注册&#10;- 业务规则：手机号+6位验证码登录&#10;- 业务约束：5分钟有效，错5次锁定15分钟"></textarea>
+                <button type="submit" id="btn-paste-parse" class="btn btn-primary">解析上方粘贴的文本</button>
+                <div id="paste-status" class="form-feedback hidden"></div>
+              </form>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h3>结构化需求列表</h3>
+              <button id="btn-gen-tp-from-req" class="btn btn-secondary">AI 分析全部测试点 →</button>
+            </div>
+            <div id="requirements-list" class="item-list"></div>
+          </div>
+        </section>
+
+        <!-- Test Points -->
+        <section id="tab-testpoints" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <h3>AI 测试点分析</h3>
+              <div class="btn-group">
+                <button id="btn-generate-tp" class="btn btn-primary">生成测试点</button>
+                <button id="btn-gen-tc-from-tp" class="btn btn-secondary">生成结构化测试用例 →</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>测试点 ID</th>
+                    <th>关联需求</th>
+                    <th>标题</th>
+                    <th>测试维度</th>
+                    <th>设计方法</th>
+                    <th>优先级</th>
+                  </tr>
+                </thead>
+                <tbody id="testpoints-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- Test Cases -->
+        <section id="tab-testcases" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <h3>测试用例管理</h3>
+              <div class="btn-group">
+                <button id="btn-generate-tc" class="btn btn-primary">AI 生成用例</button>
+                <button id="btn-export-json" class="btn btn-ghost">导出 JSON</button>
+                <button id="btn-export-csv" class="btn btn-ghost">导出 CSV</button>
+                <button id="btn-export-xlsx" class="btn btn-ghost">导出 Excel</button>
+              </div>
+            </div>
+            <div class="filters">
+              <select id="filter-priority">
+                <option value="">全部优先级</option>
+                <option value="P0">P0</option>
+                <option value="P1">P1</option>
+                <option value="P2">P2</option>
+                <option value="P3">P3</option>
+              </select>
+              <select id="filter-type">
+                <option value="">全部类型</option>
+                <option value="正常">正常</option>
+                <option value="异常">异常</option>
+                <option value="边界">边界</option>
+                <option value="权限">权限</option>
+                <option value="安全">安全</option>
+                <option value="状态">状态</option>
+                <option value="并发">并发</option>
+              </select>
+              <select id="filter-status">
+                <option value="">全部审核状态</option>
+                <option value="Draft">Draft</option>
+                <option value="Pending Review">Pending Review</option>
+                <option value="Approved">Approved</option>
+                <option value="Rejected">Rejected</option>
+                <option value="Archived">Archived</option>
+              </select>
+              <button id="btn-apply-filter" class="btn btn-ghost btn-sm">筛选</button>
+            </div>
+            <div id="testcases-list" class="item-list"></div>
+          </div>
+        </section>
+
+        <!-- Quality -->
+        <section id="tab-quality" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <h3>静态质量检查与可解释评分</h3>
+              <button id="btn-run-quality" class="btn btn-primary">重新评估</button>
+            </div>
+            <div id="quality-summary" class="kpi-grid"></div>
+            <div id="quality-recommendations" class="notice"></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>用例 ID</th>
+                    <th>检查项</th>
+                    <th>风险等级</th>
+                    <th>问题描述</th>
+                    <th>修改建议</th>
+                  </tr>
+                </thead>
+                <tbody id="quality-issues-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- Suites & Codegen (v0.7.0 / v1.0.1 Real-Target Modes) -->
+        <section id="tab-suites" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <h3>生成真实可执行 Pytest 自动化套件（已禁用假 Mock 自测）</h3>
+              <div class="btn-group">
+                <select id="codegen-mode-select" style="width:230px;">
+                  <option value="unit_source">真实源码测试（测真实 Python 业务代码）</option>
+                  <option value="api_real">真实接口测试（直连真实后端服务）</option>
+                </select>
+                <input type="text" id="suite-name-input" placeholder="套件名称（可选）" style="width:180px;" />
+                <label class="checkbox-label">
+                  <input type="checkbox" id="codegen-only-approved" checked />
+                  仅已审核（Approved）用例
+                </label>
+                <button id="btn-generate-code" class="btn btn-primary">生成并保存套件</button>
+              </div>
+            </div>
+
+            <div id="mode-unit-source-box" class="stack" style="margin-bottom:12px;">
+              <div class="btn-group">
+                <input type="text" id="suite-target-module" value="target_module" placeholder="目标模块名，如 coupon_service" style="width:200px;" />
+                <button type="button" id="btn-load-suite-sample-src" class="btn btn-ghost btn-sm">载入示例真实业务代码</button>
+                <span class="muted small">AI 将直接 <code>from 模块 import 真实函数</code> 生成单元测试，绝不伪造 Mock。</span>
+              </div>
+              <textarea id="suite-target-source" class="code-editor" rows="8" placeholder="在此粘贴你要测试的真实 Python 业务代码（或点击上方“载入示例真实业务代码”）"></textarea>
+            </div>
+
+            <div id="mode-api-real-box" class="stack hidden" style="margin-bottom:12px;">
+              <input type="text" id="suite-base-url-input" placeholder="真实被测后端服务地址（如 http://127.0.0.1:8080，未填则执行时报错提醒）" />
+              <textarea id="suite-api-spec" rows="5" placeholder="粘贴真实接口文档 / OpenAPI(Swagger) 路径、请求字段与响应结构说明（防止 AI 猜测字段名）"></textarea>
+            </div>
+
+            <div id="codegen-status" class="form-feedback hidden" style="margin-bottom:10px;"></div>
+            <p class="muted small">生成的代码会自动执行语法、静态（含反假 Mock 检查）与安全门禁；人工审核通过（Approved）后方可执行。</p>
+            <div id="suites-list" class="item-list"></div>
+          </div>
+
+          <div id="suite-editor-card" class="card hidden">
+            <div class="card-header">
+              <h3 id="editor-suite-title">套件代码编辑器</h3>
+              <div class="btn-group">
+                <button id="btn-save-suite-code" class="btn btn-primary btn-sm">保存代码并重检</button>
+                <button id="btn-approve-suite" class="btn btn-secondary btn-sm">人工审核通过 (Approved)</button>
+                <button id="btn-run-suite-all" class="btn btn-primary btn-sm">▶ 隔离执行全量测试</button>
+                <button id="btn-copy-code" class="btn btn-ghost btn-sm">复制代码</button>
+              </div>
+            </div>
+            <div id="codegen-meta" class="meta-row" style="margin-bottom:10px;"></div>
+            <textarea id="suite-code-editor" class="code-editor" rows="18"></textarea>
+          </div>
+        </section>
+
+        <!-- Test Executions (v0.8.0) -->
+        <section id="tab-executions" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <h3>隔离测试执行与结果分析</h3>
+              <div class="btn-group">
+                <select id="exec-suite-select" style="width:220px;"></select>
+                <select id="exec-scope-select" style="width:120px;">
+                  <option value="all">全量执行</option>
+                  <option value="single">单条用例</option>
+                  <option value="module">按模块执行</option>
+                  <option value="tag">按标签执行</option>
+                </select>
+                <input type="text" id="exec-filter-input" placeholder="用例ID / 模块名 / 标签" style="width:160px;" />
+                <input type="text" id="exec-base-url-input" placeholder="覆盖真实服务 URL（可选）" style="width:190px;" />
+                <button id="btn-trigger-exec" class="btn btn-primary">▶ 执行测试</button>
+              </div>
+            </div>
+            <div id="executions-list" class="item-list"></div>
+          </div>
+          <div id="analysis-card" class="card hidden">
+            <div class="card-header">
+              <h3 id="analysis-title">AI 失败原因分析</h3>
+              <button id="btn-close-analysis" class="btn btn-ghost btn-sm">关闭</button>
+            </div>
+            <div id="analysis-content"></div>
+          </div>
+        </section>
+
+        <!-- Controlled AI Repair (v0.8.0) -->
+        <section id="tab-repairs" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <h3>受控 AI 修复中心与审计记录</h3>
+              <button id="btn-refresh-repairs" class="btn btn-ghost btn-sm">刷新记录</button>
+            </div>
+            <p class="muted small">所有修复均经过 AST 守卫强制校验：严禁删除断言、严禁引入恒真断言或 skip/xfail 掩盖失败；每次应用修复后自动重新执行测试。</p>
+            <div id="repairs-list" class="item-list"></div>
+          </div>
+        </section>
+
+        <!-- Mutation Testing (v0.9.0) -->
+        <section id="tab-mutation" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <h3>Mutation Testing 变异测试（评估用例发现缺陷能力）</h3>
+              <div class="btn-group">
+                <button id="btn-load-mut-sample" class="btn btn-ghost btn-sm">载入示例被测代码与测试</button>
+                <button id="btn-run-mutation" class="btn btn-primary btn-sm">▶ 运行变异测试</button>
+              </div>
+            </div>
+            <div class="filters">
+              <input type="text" id="mut-name" value="核心业务规则变异测试" placeholder="任务名称" style="width:220px;" />
+              <input type="text" id="mut-module" value="target_module" placeholder="目标模块名" style="width:150px;" />
+              <input type="number" id="mut-max" value="20" min="1" max="60" style="width:100px;" title="最大变异数" />
+              <span class="muted small" style="align-self:center;">最大变异数（6大算子：算术/比较/布尔/条件/常量/返回值）</span>
+            </div>
+            <div id="mutation-status" class="form-feedback hidden" style="margin-bottom:10px;"></div>
+            <div class="grid-2">
+              <div class="stack">
+                <label class="small"><strong>目标被测业务代码（Python）</strong></label>
+                <textarea id="mut-target-code" class="code-editor" rows="12" placeholder="点击上方“载入示例被测代码与测试”，或粘贴你的 Python 业务函数"></textarea>
+              </div>
+              <div class="stack">
+                <label class="small"><strong>对应 Pytest 测试代码</strong></label>
+                <textarea id="mut-test-code" class="code-editor" rows="12" placeholder="粘贴针对上述目标模块的 pytest 测试代码"></textarea>
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h3>变异测试历史报告与存活变异分析</h3>
+              <button id="btn-refresh-mutations" class="btn btn-ghost btn-sm">刷新列表</button>
+            </div>
+            <div id="mutations-list" class="item-list"></div>
+          </div>
+        </section>
+
+        <!-- Report Center (v1.0.0) -->
+        <section id="tab-reports" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <h3>项目综合质量报告中心与趋势分析</h3>
+              <div class="btn-group">
+                <button id="btn-refresh-reports" class="btn btn-ghost btn-sm">刷新报告</button>
+                <button id="btn-export-report-md" class="btn btn-primary btn-sm">导出 Markdown 报告</button>
+                <button id="btn-export-report-json" class="btn btn-ghost btn-sm">导出 JSON 报告</button>
+              </div>
+            </div>
+            <div id="report-center-content"></div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Create Project Modal -->
+  <div id="project-modal" class="modal hidden">
+    <div class="modal-content card">
+      <h3>新建测试项目</h3>
+      <form id="create-project-form" class="stack">
+        <label>项目名称 *
+          <input type="text" id="proj-name" required placeholder="例如：电商订单中心测试" />
+        </label>
+        <label>项目描述
+          <textarea id="proj-desc" rows="3" placeholder="简要说明被测系统与目标范围"></textarea>
+        </label>
+        <label>自动化技术栈
+          <input type="text" id="proj-stack" value="Python + pytest" />
+        </label>
+        <div class="modal-actions">
+          <button type="button" id="btn-cancel-modal" class="btn btn-ghost">取消</button>
+          <button type="submit" class="btn btn-primary">创建</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Runtime LLM Config Modal (v1.0.0) -->
+  <div id="config-modal" class="modal hidden">
+    <div class="modal-content card" style="width:min(540px,94vw);">
+      <h3>⚙ AI 模型与执行参数配置（热生效，无需重启）</h3>
+      <form id="config-form" class="stack">
+        <label>模型接入模式
+          <select id="cfg-provider">
+            <option value="local">local（内置离线本地引擎）</option>
+            <option value="openai_compatible">openai_compatible（外部大模型 / Ollama）</option>
+          </select>
+        </label>
+        <label>Base URL
+          <input type="text" id="cfg-base-url" placeholder="https://generativelanguage.googleapis.com/v1beta/openai" />
+        </label>
+        <label>主模型名称 (LLM_MODEL)
+          <input type="text" id="cfg-model" placeholder="gemini-3.6-flash / deepseek-chat / glm-4-flash" />
+        </label>
+        <label>备用模型列表（逗号分隔，主模型拥堵时自动切换）
+          <input type="text" id="cfg-fallback" placeholder="gemini-3.5-flash" />
+        </label>
+        <label>API Key（留空保持当前密钥不变；当前状态：<span id="cfg-key-mask" class="muted"></span>）
+          <input type="password" id="cfg-api-key" placeholder="输入新 API Key（绝不在页面回显明文）" autocomplete="off" />
+        </label>
+        <div class="grid-2">
+          <label>模型超时（秒）
+            <input type="number" id="cfg-llm-timeout" min="5" max="300" />
+          </label>
+          <label>测试执行超时（秒）
+            <input type="number" id="cfg-exec-timeout" min="5" max="300" />
+          </label>
+        </div>
+        <div id="cfg-feedback" class="form-feedback hidden"></div>
+        <div class="modal-actions">
+          <button type="button" id="btn-test-llm" class="btn btn-secondary">测试连通性</button>
+          <button type="button" id="btn-close-config" class="btn btn-ghost">关闭</button>
+          <button type="submit" class="btn btn-primary">保存并立即生效</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js?v=1.0.1"></script>
+</body>
+</html>
