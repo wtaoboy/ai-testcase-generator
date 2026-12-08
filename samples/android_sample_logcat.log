@@ -1,0 +1,25 @@
+03-18 14:20:01.102  4102  4102 I ActivityTaskManager: START u0 {cmp=com.demo.shop/.ui.login.LoginActivity}
+03-18 14:20:01.415  4102  4128 D LoginViewModel: Requesting SMS/password login for user=138****8000
+03-18 14:20:02.089  4102  4155 W OkHttpClient: HTTP 503 Service Unavailable on POST /api/v1/auth/login (retry=1)
+03-18 14:20:02.410  4102  4155 E OkHttpClient: java.net.SocketTimeoutException: failed to connect to api.demo.shop/10.0.2.2 (port 8080) after 5000ms
+03-18 14:20:03.004  4102  4102 W PermissionManager: Permission Denial: reading com.android.providers.contacts requires android.permission.READ_CONTACTS
+03-18 14:20:04.210  4102  4102 E AndroidRuntime: FATAL EXCEPTION: main
+03-18 14:20:04.210  4102  4102 E AndroidRuntime: Process: com.demo.shop, PID: 4102
+03-18 14:20:04.211  4102  4102 E AndroidRuntime: java.lang.NullPointerException: Attempt to invoke virtual method 'java.lang.String com.demo.shop.model.UserProfile.getToken()' on a null object reference
+03-18 14:20:04.211  4102  4102 E AndroidRuntime: 	at com.demo.shop.ui.login.LoginActivity.onLoginSuccess(LoginActivity.kt:142)
+03-18 14:20:04.211  4102  4102 E AndroidRuntime: 	at com.demo.shop.ui.login.LoginViewModel.handleResponse(LoginViewModel.kt:88)
+03-18 14:20:04.211  4102  4102 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:106)
+03-18 14:20:09.512  1204  1250 E ActivityManager: ANR in com.demo.shop (com.demo.shop/.ui.login.LoginActivity)
+03-18 14:20:09.512  1204  1250 E ActivityManager: PID: 4102
+03-18 14:20:09.512  1204  1250 E ActivityManager: Reason: Input dispatching timed out (Waiting to send non-key event because the touched window has not finished processing certain input events)
+03-18 14:20:09.513  1204  1250 E ActivityManager: Load: 3.45 / 2.88 / 2.10
+03-18 14:20:09.513  1204  1250 E ActivityManager: CPU usage from 0ms to 5120ms later: 92% 4102/com.demo.shop: 86% user + 6% kernel
+03-18 14:20:09.514  4102  4102 W art     : "main" prio=5 tid=1 BLOCKED
+03-18 14:20:09.514  4102  4102 W art     :   at com.demo.shop.storage.TokenDatabase.writeSync(TokenDatabase.kt:67)
+03-18 14:20:09.514  4102  4102 W art     :   - waiting to lock <0x0a1b2c3d> held by thread 19
+03-18 14:20:12.880  4210  4290 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+03-18 14:20:12.880  4210  4290 F DEBUG   : pid: 4210, tid: 4290, name: RenderThread  >>> com.demo.shop <<<
+03-18 14:20:12.881  4210  4290 F DEBUG   : signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0000000000000018
+03-18 14:20:12.881  4210  4290 F DEBUG   : backtrace:
+03-18 14:20:12.881  4210  4290 F DEBUG   :       #00 pc 0000000000048a1c  /data/app/com.demo.shop/lib/arm64/libimage_decoder.so (decodeFrame+124)
+03-18 14:20:12.881  4210  4290 F DEBUG   :       #01 pc 0000000000012c08  /system/lib64/libhwui.so

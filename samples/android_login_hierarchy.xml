@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hierarchy rotation="0">
+  <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.demo.shop" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" scrollable="false" password="false" bounds="[0,0][1080,2400]">
+    <node index="0" text="" resource-id="com.demo.shop:id/login_container" class="android.widget.LinearLayout" package="com.demo.shop" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" scrollable="true" password="false" bounds="[0,120][1080,2340]">
+      <node index="0" text="欢迎登录优购商城" resource-id="com.demo.shop:id/tv_login_title" class="android.widget.TextView" package="com.demo.shop" content-desc="登录标题" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" scrollable="false" password="false" bounds="[64,220][700,310]" />
+      <node index="1" text="" resource-id="com.demo.shop:id/et_phone" class="android.widget.EditText" package="com.demo.shop" content-desc="手机号输入框" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" scrollable="false" password="false" bounds="[64,380][1016,510]" />
+      <node index="2" text="" resource-id="com.demo.shop:id/et_password" class="android.widget.EditText" package="com.demo.shop" content-desc="密码输入框" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" scrollable="false" password="true" bounds="[64,550][1016,680]" />
+      <node index="3" text="我已阅读并同意用户隐私协议" resource-id="com.demo.shop:id/cb_agreement" class="android.widget.CheckBox" package="com.demo.shop" content-desc="隐私协议复选框" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" scrollable="false" password="false" bounds="[64,720][860,800]" />
+      <node index="4" text="立即登录" resource-id="com.demo.shop:id/btn_login" class="android.widget.Button" package="com.demo.shop" content-desc="登录按钮" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" scrollable="false" password="false" bounds="[64,860][1016,996]" />
+      <node index="5" text="忘记密码" resource-id="" class="android.widget.TextView" package="com.demo.shop" content-desc="忘记密码入口" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" scrollable="false" password="false" bounds="[780,1030][1016,1100]" />
+      <node index="6" text="" resource-id="" class="android.widget.ImageButton" package="com.demo.shop" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" scrollable="false" password="false" bounds="[940,140][1040,240]" />
+    </node>
+  </node>
+</hierarchy>

@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     llm_max_retries: int = Field(default=2, ge=0, le=5)
     execution_timeout_seconds: int = Field(default=30, ge=5, le=300)
 
+    adb_path: str = Field(default="adb")
+    appium_server_url: str = Field(default="http://127.0.0.1:4723")
+
     @property
     def max_upload_size_bytes(self) -> int:
         return self.max_upload_size_mb * 1024 * 1024
@@ -47,10 +50,15 @@ class Settings(BaseSettings):
     def execution_dir(self) -> Path:
         return self.data_dir / "executions"
 
+    @property
+    def android_artifacts_dir(self) -> Path:
+        return self.data_dir / "android_artifacts"
+
     def ensure_directories(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.upload_dir.mkdir(parents=True, exist_ok=True)
         self.execution_dir.mkdir(parents=True, exist_ok=True)
+        self.android_artifacts_dir.mkdir(parents=True, exist_ok=True)
 
     def has_api_key(self) -> bool:
         return bool(self.llm_api_key.get_secret_value().strip())

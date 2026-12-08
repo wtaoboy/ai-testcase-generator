@@ -99,7 +99,8 @@ def api_client() -> httpx.Client:
     base_url = os.environ.get("TARGET_BASE_URL", DEFAULT_BASE_URL).strip()
     if not base_url:
         pytest.fail(
-            "未配置真实被测服务地址 TARGET_BASE_URL，无法执行真实接口测试（已禁用假 Mock 自测）"
+            "未配置真实被测服务地址 TARGET_BASE_URL，"
+            "无法执行真实接口测试（已禁用假 Mock 自测）"
         )
     with httpx.Client(base_url=base_url, timeout=15.0) as client:
         yield client
@@ -182,6 +183,14 @@ class AIModelProvider(ABC):
         target_source_code: str = "",
     ) -> GeneratedPytestCodeDraft:
         """Generate real pytest tests targeting actual source code or live HTTP APIs."""
+
+    def complete_json(self, system_prompt: str, user_prompt: str) -> dict[str, Any] | None:
+        """Optional structured JSON completion hook for domain extensions."""
+        return None
+
+    def complete_code(self, system_prompt: str, user_prompt: str) -> str | None:
+        """Optional code completion hook for domain extensions."""
+        return None
 
 
 class LocalRuleProvider(AIModelProvider):
@@ -735,8 +744,9 @@ class LocalRuleProvider(AIModelProvider):
             '"""Real source-code data-driven pytest suite (unit-layer validation only).',
             "",
             f"Project: {project_name} ({project_id})",
-            f"Target Module: {target_module_name}.{func_name}({', '.join(params)})",
-            "Scope Notice: 仅覆盖纯函数校验层，不替代 API 路由、持久化、状态流转与并发集成测试。",
+            f"Target: {target_module_name}.{func_name}",
+            f"Params: {', '.join(params)}",
+            "Scope: 仅覆盖纯函数校验层，不替代 API/持久化/并发集成测试。",
             '"""',
             "",
             "from __future__ import annotations",
@@ -981,13 +991,14 @@ class LocalRuleProvider(AIModelProvider):
                 f"def {fn_name}(case_dataset: dict[str, dict[str, Any]], case_id: str) -> None:"
             )
             layer_note = (
-                " [纯函数输入类型/权限防御，非 DB/API 注入 Sink]"
+                "纯函数输入类型/权限防御，非 DB/API 注入 Sink"
                 if case_type == CaseType.SECURITY.value
-                else " [数据驱动: 读取 test_data.json samples]"
+                else "数据驱动: 读取 test_data.json samples"
             )
-            lines.append(
-                f'    """{tc["title"]} (Case {cid} / Req {tc["requirement_id"]}){layer_note}"""'
-            )
+            short_title = str(tc["title"])[:50]
+            lines.append(f'    """{short_title}')
+            lines.append(f"    Case {cid} / Req {tc['requirement_id']} ({layer_note})")
+            lines.append('    """')
             lines.append("    record = case_dataset[case_id]")
             lines.append("    assert record['case_id'] == case_id")
             lines.append("    _input_meta = record['input']")
@@ -1083,7 +1094,17 @@ class LocalRuleProvider(AIModelProvider):
             f"EXPECTED_AMOUNT_ERROR = {first_err_msg!r}",
             "",
             "EMBEDDED_TEST_DATA: dict[str, dict[str, Any]] = "
-            + pprint.pformat(test_data_map, width=88, sort_dicts=False),
+            + pprint.pformat(
+                {
+                    k: {
+                        **v,
+                        "expected_result": str(v.get("expected_result", ""))[:28],
+                    }
+                    for k, v in test_data_map.items()
+                },
+                width=72,
+                sort_dicts=False,
+            ),
             "",
             _REAL_API_FIXTURES,
             "",
@@ -1352,10 +1373,21 @@ class OpenAICompatibleProvider(AIModelProvider):
                         if "text/event-stream" not in ctype:
                             raw_body = resp.read().decode("utf-8", errors="ignore")
                             data = json.loads(raw_body)
-                            msg_content = str(data["choices"][0]["message"].get("content") or "")
+                            choice0 = data["choices"][0]
+                            if choice0.get("finish_reason") == "length":
+                                self.last_error = (
+                                    f"[{model_name}] 输出因长度/速率上限被截断"
+                                    " (finish_reason=length)"
+                                )
+                                logger.warning(
+                                    "LLM 响应被截断，尝试切换备用模型: %s", self.last_error
+                                )
+                                break
+                            msg_content = str(choice0["message"].get("content") or "")
                             self.provider_name = f"openai-compatible:{model_name}"
                             return self._strip_code_fences(msg_content)
 
+                        finish_reason = ""
                         for line in resp.iter_lines():
                             stripped = line.strip()
                             if not stripped or not stripped.startswith("data:"):
@@ -1370,12 +1402,21 @@ class OpenAICompatibleProvider(AIModelProvider):
                             choices = event.get("choices")
                             if not isinstance(choices, list) or not choices:
                                 continue
+                            fr = choices[0].get("finish_reason")
+                            if isinstance(fr, str) and fr:
+                                finish_reason = fr
                             delta = choices[0].get("delta") or {}
                             piece = delta.get("content")
                             if isinstance(piece, str) and piece:
                                 chunks.append(piece)
 
                     combined = "".join(chunks)
+                    if finish_reason == "length":
+                        self.last_error = (
+                            f"[{model_name}] 流式输出因长度/速率上限被截断 (finish_reason=length)"
+                        )
+                        logger.warning("LLM 流式响应被截断，尝试切换备用模型: %s", self.last_error)
+                        break
                     if combined.strip():
                         self.provider_name = f"openai-compatible:{model_name}"
                         return self._strip_code_fences(combined)
@@ -1575,6 +1616,29 @@ class OpenAICompatibleProvider(AIModelProvider):
             provider_used=self.provider_name,
         )
 
+    @staticmethod
+    def _extract_boundary_checklist(source_code: str) -> list[str]:
+        """Extract comparison boundaries from target source AST to guide 100% mutant killing."""
+        try:
+            tree = ast.parse(source_code)
+        except SyntaxError:
+            return []
+        items: list[str] = []
+        seen: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Compare) and any(
+                isinstance(op, (ast.Lt, ast.LtE, ast.Gt, ast.GtE)) for op in node.ops
+            ):
+                expr = ast.unparse(node)
+                key = f"L{getattr(node, 'lineno', 0)}:{expr}"
+                if key not in seen:
+                    seen.add(key)
+                    items.append(
+                        f"L{getattr(node, 'lineno', 0)} `{expr}` -> "
+                        "须同时覆盖等式合法边界与紧邻越界值以击杀 </<= 与 >/>= 变异"
+                    )
+        return items[:20]
+
     def generate_pytest_code(
         self,
         project_name: str,
@@ -1589,27 +1653,35 @@ class OpenAICompatibleProvider(AIModelProvider):
         target_source_code: str = "",
     ) -> GeneratedPytestCodeDraft:
         if codegen_mode == "unit_source" and target_source_code.strip():
+            boundary_checklist = self._extract_boundary_checklist(target_source_code)
             system_prompt = (
                 "你是资深 Python 自动化测试与变异测试专家。请针对提供的【真实被测业务源码】"
-                "编写高变异击杀率（目标 ≥95%）的 pytest 单元测试"
+                "编写达到质量门禁级（变异得分目标 100%、Ruff 0 错误）的 pytest 单元测试"
                 "（用 ```python 包裹，不要输出解释）。\n"
                 "强制工程铁律：\n"
-                f"1. 只导入公共接口 `from {target_module_name} import <公共函数>`，"
-                "严禁导入 `_` 开头的私有 helper，严禁重写/Mock 被测函数或使用 MockTransport！\n"
-                "2. 数据契约与路径铁律：必须使用 "
-                "`Path(__file__).with_name('test_data.json')` 加载数据"
-                "（严禁使用依赖 CWD 的 `Path('test_data.json')` 或 "
-                "`open('test_data.json')`）；"
-                'test_data.json 结构为 `{"<case_id>": {"case_id": "...", "input": {...}}}`，'
-                "严禁访问不存在的 `record['test_data']` 或静默兜底！\n"
-                "3. 完整 4 点边界与校验顺序：覆盖所有比较边界、权限优先于参数、"
-                "容器类型（list/dict）及 bool/None/str/float/NaN/±Inf，"
-                "并测试非整除独立字面量精度（如 1/3 -> 0.3333）。\n"
-                "4. 类型契约与诚实分层：测试 None、字符串、bool、float 代替 int、NaN/Inf；"
-                "纯函数层安全用例须注明仅验证输入类型与权限拒绝（非 DB/API 注入 Sink）。\n"
-                "5. 断言清晰低耦合：严禁 `code in (400, 403)` 宽断言；权限断言 403，参数错传 admin "
-                "并断言 400；消息优先断言 `code` + 关键子串，避免文案微调导致误报。\n"
-                "6. 严禁导入 subprocess/shutil/socket/requests/urllib/ctypes/pickle，"
+                f"1. 仅导入公共接口 `from {target_module_name} import <公共函数>`，"
+                "严禁导入 `_` 私有 helper，严禁重写/Mock 被测函数或使用 MockTransport！\n"
+                "2. Ruff 零错误规范（必须严格遵守）：所有 import 全部置于文件顶部（严禁 E402），"
+                "按标准库 → 第三方库 → 本地模块排序（I001），严禁未使用的 import（F401），"
+                "所有代码行严格 ≤ 100 字符（E501）！\n"
+                "3. 平台可追溯与数据契约：通过 `Path(__file__).with_name('test_data.json')` "
+                "加载 `case_dataset` 覆盖传入的平台 `case_id`（严禁使用 CWD 相对路径 "
+                "`Path('test_data.json')` 或不存在的 `record['test_data']` 键），"
+                "并补充完整的边界/类型参数化矩阵以击杀所有变异体。\n"
+                "4. 合法等式边界必测（击杀 100% 比较/常量变异的关键）：对 `boundary_checklist` "
+                "中每一个 `<`/`<=`/`>`/`>=` 比较，必须同时覆盖【等式合法边界】"
+                "（如 `x == MIN`、`x == MAX`、`threshold == amount` 预期成功）"
+                "与【紧邻越界值】（如 `MIN-1`、`MAX+1`、`threshold < amount` 预期失败）！\n"
+                "5. 权限优先于参数校验：必须包含一条【非授权角色 + 全非法/全 None 参数】用例，"
+                "断言仍返回 403，确保鉴权确实先于参数校验执行！\n"
+                "6. 均衡类型契约覆盖：对被测函数的【每一个入参】（不能只测第一个参数）"
+                "分别覆盖 `None`、字符串、容器（`list`/`dict`）、`bool`、`float` 代替 `int`、"
+                "`NaN`/`±Inf`。\n"
+                "7. 独立字面量 Oracle 与清晰断言：预期值严禁复用实现公式（禁止写 `round(1 / 3, 4)` "
+                "自证，必须写独立字面量 `0.3333` / `0.5` / `1.0`）；精确数值比较直接用 `==`，"
+                "严禁 `math.isclose(..., rel_tol=0, abs_tol=0)`；严禁 `code in (400, 403)` 宽断言；"
+                "错误分支断言 `code` + `ok` + 消息关键子串。\n"
+                "8. 严禁导入 subprocess/shutil/socket/requests/urllib/ctypes/pickle，"
                 "严禁 eval/exec/system、裸 except 或 except: pass。"
             )
             user_payload = json.dumps(
@@ -1617,6 +1689,7 @@ class OpenAICompatibleProvider(AIModelProvider):
                     "project_name": project_name,
                     "target_module_name": target_module_name,
                     "target_source_code": target_source_code,
+                    "boundary_checklist": boundary_checklist,
                     "test_data_json_schema": {
                         "<case_id>": {
                             "case_id": "<case_id>",
@@ -1678,6 +1751,12 @@ class OpenAICompatibleProvider(AIModelProvider):
             self.last_error or "外部 LLM 未返回有效 pytest 代码，已降级为本地规则代码生成器"
         )
         return fallback_draft
+
+    def complete_json(self, system_prompt: str, user_prompt: str) -> dict[str, Any] | None:
+        return self._call_json(system_prompt, user_prompt)
+
+    def complete_code(self, system_prompt: str, user_prompt: str) -> str | None:
+        return self._call_completion(system_prompt, user_prompt, json_mode=False)
 
 
 def create_ai_provider(settings: Settings | None = None) -> AIModelProvider:

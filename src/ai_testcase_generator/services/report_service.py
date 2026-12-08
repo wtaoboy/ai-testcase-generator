@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from ai_testcase_generator.domain.enums import ExecutionStatus, RepairStatus
 from ai_testcase_generator.domain.schemas import (
+    AndroidReportSummary,
     ExecutionReportSummary,
     MutationReportSummary,
     ProjectRead,
@@ -19,6 +20,12 @@ from ai_testcase_generator.domain.schemas import (
     TrendPoint,
 )
 from ai_testcase_generator.infrastructure.database import (
+    AndroidDeviceORM,
+    AndroidExecutionORM,
+    AndroidLogAnalysisORM,
+    AndroidPageSnapshotORM,
+    AndroidScriptORM,
+    AndroidUIFlowORM,
     MutationTaskORM,
     ProjectORM,
     RepairRecordORM,
@@ -71,6 +78,40 @@ class ReportService:
         repairs = list(
             self.db.scalars(
                 select(RepairRecordORM).where(RepairRecordORM.project_id == project_id)
+            ).all()
+        )
+        android_devices = list(
+            self.db.scalars(
+                select(AndroidDeviceORM).where(AndroidDeviceORM.project_id == project_id)
+            ).all()
+        )
+        android_pages = list(
+            self.db.scalars(
+                select(AndroidPageSnapshotORM).where(
+                    AndroidPageSnapshotORM.project_id == project_id
+                )
+            ).all()
+        )
+        android_flows = list(
+            self.db.scalars(
+                select(AndroidUIFlowORM).where(AndroidUIFlowORM.project_id == project_id)
+            ).all()
+        )
+        android_scripts = list(
+            self.db.scalars(
+                select(AndroidScriptORM).where(AndroidScriptORM.project_id == project_id)
+            ).all()
+        )
+        android_execs = list(
+            self.db.scalars(
+                select(AndroidExecutionORM).where(AndroidExecutionORM.project_id == project_id)
+            ).all()
+        )
+        android_logs = list(
+            self.db.scalars(
+                select(AndroidLogAnalysisORM).where(
+                    AndroidLogAnalysisORM.project_id == project_id
+                )
             ).all()
         )
 
@@ -165,6 +206,23 @@ class ReportService:
             ),
         )
 
+        android_passed = sum(
+            1 for ex in android_execs if ex.status == ExecutionStatus.PASSED.value
+        )
+        android_summary = AndroidReportSummary(
+            device_count=len(android_devices),
+            page_snapshot_count=len(android_pages),
+            ui_flow_count=len(android_flows),
+            script_count=len(android_scripts),
+            execution_count=len(android_execs),
+            execution_pass_rate=(
+                round((android_passed / len(android_execs)) * 100, 2) if android_execs else 0.0
+            ),
+            log_analysis_count=len(android_logs),
+            total_crashes=sum(item.crash_count for item in android_logs),
+            total_anrs=sum(item.anr_count for item in android_logs),
+        )
+
         q_svc = QualityService(self.db)
         return ReportCenterResponse(
             project=ProjectRead.model_validate(project),
@@ -176,6 +234,7 @@ class ReportService:
             execution_summary=exec_summary,
             mutation_summary=mut_summary,
             repair_summary=repair_summary,
+            android_summary=android_summary,
         )
 
     def export_markdown_report(self, project_id: str) -> bytes:
@@ -233,5 +292,26 @@ class ReportService:
             lines.append(
                 f"| {item.requirement_id} | {item.requirement_title} | {item.module} "
                 f"| {item.test_point_count} | {item.test_case_count} | {status_txt} |"
+            )
+        if report.android_summary is not None:
+            a = report.android_summary
+            lines.extend(
+                [
+                    "",
+                    "## 7. Android 自动化与稳定性评估 (v1.1.0)",
+                    (
+                        f"- 纳管设备：{a.device_count} 台 | 页面快照：{a.page_snapshot_count} 个 "
+                        f"| UI 测试流：{a.ui_flow_count} 条"
+                    ),
+                    (
+                        f"- 自动化脚本：{a.script_count} 份 | 执行次数：{a.execution_count} 次"
+                        f"（通过率 {a.execution_pass_rate}%）"
+                    ),
+                    (
+                        f"- Logcat 分析：{a.log_analysis_count} 次 "
+                        f"| 检出 Crash：{a.total_crashes} 个 "
+                        f"| 检出 ANR：{a.total_anrs} 个"
+                    ),
+                ]
             )
         return ("\n".join(lines) + "\n").encode("utf-8")

@@ -125,3 +125,71 @@ class MutantStatus(StrEnum):
     TIMEOUT = "Timeout"
     NOT_COVERED = "Not Covered"
     INVALID = "Invalid"
+
+
+class AndroidDeviceStatus(StrEnum):
+    ONLINE = "device"
+    OFFLINE = "offline"
+    UNAUTHORIZED = "unauthorized"
+    EMULATOR = "emulator"
+    UNKNOWN = "unknown"
+
+
+class AndroidLocatorStrategy(StrEnum):
+    ID = "id"
+    ACCESSIBILITY_ID = "accessibility_id"
+    TEXT = "text"
+    ANDROID_UIAUTOMATOR = "android_uiautomator"
+    XPATH = "xpath"
+
+
+class AndroidUIAction(StrEnum):
+    LAUNCH_APP = "launch_app"
+    WAIT_VISIBLE = "wait_visible"
+    TAP = "tap"
+    INPUT_TEXT = "input_text"
+    CLEAR_TEXT = "clear_text"
+    SWIPE = "swipe"
+    SCROLL_TO = "scroll_to"
+    PRESS_BACK = "press_back"
+    ASSERT_TEXT = "assert_text"
+    ASSERT_EXISTS = "assert_exists"
+    ASSERT_NOT_EXISTS = "assert_not_exists"
+    SCREENSHOT = "screenshot"
+
+
+class AndroidFramework(StrEnum):
+    APPIUM_UIAUTOMATOR2 = "appium_uiautomator2"
+    UIAUTOMATOR2_PYTHON = "uiautomator2_python"
+
+
+class AndroidExecutionMode(StrEnum):
+    DRY_RUN = "dry_run"
+    APPIUM = "appium"
+    UIAUTOMATOR2 = "uiautomator2"
+
+
+class AndroidLogLevel(StrEnum):
+    VERBOSE = "V"
+    DEBUG = "D"
+    INFO = "I"
+    WARN = "W"
+    ERROR = "E"
+    FATAL = "F"
+
+
+class AndroidStabilityType(StrEnum):
+    JAVA_CRASH = "Java Crash"
+    NATIVE_CRASH = "Native Crash"
+    ANR = "ANR"
+
+
+class AndroidFailureCategory(StrEnum):
+    APP_CRASH = "APP_CRASH"
+    APP_ANR = "APP_ANR"
+    LOCATOR_NOT_FOUND = "LOCATOR_NOT_FOUND"
+    TIMEOUT_WAIT = "TIMEOUT_WAIT"
+    ENVIRONMENT_ERROR = "ENVIRONMENT_ERROR"
+    ASSERTION_MISMATCH = "ASSERTION_MISMATCH"
+    PERMISSION_OR_POPUP = "PERMISSION_OR_POPUP"
+    UNKNOWN = "UNKNOWN"

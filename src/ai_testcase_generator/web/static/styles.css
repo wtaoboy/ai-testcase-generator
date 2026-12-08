@@ -226,3 +226,42 @@ input[type="password"], input[type="number"] {
 .trend-bar-fill.ok { background: var(--ok); }
 .trend-bar-fill.warn { background: var(--warn); }
 .trend-bar-fill.danger { background: var(--danger); }
+
+.subtabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+.subtab {
+  border: 1px solid var(--border);
+  background: #f8fafc;
+  color: var(--text);
+  padding: 6px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+}
+.subtab.active {
+  background: var(--secondary);
+  color: #fff;
+  border-color: var(--secondary);
+}
+.android-subpanel { display: none; }
+.android-subpanel.active { display: block; }
+.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.stack-trace {
+  background: #1e1b2e;
+  color: #fecaca;
+  padding: 10px 12px;
+  border-radius: 6px;
+  overflow-x: auto;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 11.5px;
+  max-height: 220px;
+  white-space: pre;
+  margin-top: 6px;
+}

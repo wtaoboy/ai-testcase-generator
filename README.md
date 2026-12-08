@@ -1,19 +1,19 @@
-# AI Testcase Generator (v1.0.0)
+# AI Testcase Generator (v1.1.0)
 
 [![Quality Gate CI](https://github.com/wtaoboy/ai-testcase-generator/actions/workflows/ci.yml/badge.svg)](https://github.com/wtaoboy/ai-testcase-generator/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.0.0-brightgreen.svg)](https://github.com/wtaoboy/ai-testcase-generator/releases/tag/v1.0.0)
+[![Release](https://img.shields.io/badge/release-v1.1.0-brightgreen.svg)](https://github.com/wtaoboy/ai-testcase-generator/releases/tag/v1.1.0)
 
 **AI 智能自动化测试设计与质量评估平台（完整本地可部署版）**
 
-基于《AI 智能自动化测试设计与质量评估平台 PRD V1.0》完整实现至 **v1.0.0** 里程碑，形成端到端可追溯、可评估、可持续优化的测试闭环：
+基于《AI 智能自动化测试设计与质量评估平台 PRD V1.0》持续演进至 **v1.1.0**，形成涵盖服务端与 Android 移动端的端到端可追溯测试闭环：
 
-**需求解析 → 测试点分析 → 用例生成与质量评估 → 自动化代码生成（v0.7.0）→ 隔离执行与受控 AI 修复（v0.8.0）→ Mutation Testing 变异测试（v0.9.0）→ 综合报告中心与在线模型配置（v1.0.0）**
+**需求解析 → 测试点分析 → 用例生成与质量评估 → 自动化代码生成（v0.7.0）→ 隔离执行与受控 AI 修复（v0.8.0）→ Mutation Testing 变异测试（v0.9.0）→ 综合报告中心与在线模型配置（v1.0.0）→ Android 自动化扩展（v1.1.0）**
 
 ---
 
-## 核心功能模块（v1.0.0）
+## 核心功能模块（v1.1.0）
 
 | 模块 | 核心能力 |
 |---|---|
@@ -25,6 +25,7 @@
 | **隔离执行与受控修复 (v0.8.0)** | 隔离目录 + 脱敏环境 + 超时控制、5 种执行范围、全链路反向追溯、AST 断言守卫与 Diff 审计重跑 |
 | **Mutation Testing (v0.9.0)** | 6 大 AST 变异算子、基线行覆盖追踪、`Killed/Survived/Not Covered/Invalid` 分类、Mutation Score 与测试改进建议 |
 | **报告中心与热配置 (v1.0.0)** | 6 大汇总报告、通过率/变异分趋势图、Markdown/JSON 报告导出、Web 模型配置热更新与连通性测试 |
+| **Android 自动化扩展 (v1.1.0)** | ADB 设备发现与纳管、Android UI 层级 XML 分析与智能定位推荐、AI UI 测试步骤设计、Appium/UIAutomator2 双框架代码生成与执行、Logcat 日志与 Java/Native Crash/ANR 深度诊断、AI 自动化失败融合归因 |
 
 ---
 

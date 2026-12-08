@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AI Testcase Generator - 智能测试设计与质量评估平台</title>
-  <link rel="stylesheet" href="/static/styles.css?v=1.0.1" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.1.0" />
 </head>
 <body>
   <header class="topbar">
@@ -68,6 +68,7 @@
           <button class="tab" data-tab="executions">测试执行</button>
           <button class="tab" data-tab="repairs">AI 修复</button>
           <button class="tab" data-tab="mutation">变异测试</button>
+          <button class="tab" data-tab="android">Android 自动化</button>
           <button class="tab" data-tab="reports">报告中心</button>
         </nav>
 
@@ -363,6 +364,180 @@
           </div>
         </section>
 
+        <!-- Android Automation (v1.1.0) -->
+        <section id="tab-android" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <h3>Android 自动化测试工作台 (v1.1.0)</h3>
+              <div class="btn-group">
+                <button id="btn-android-check-env" class="btn btn-ghost btn-sm">检测 ADB / Appium 环境</button>
+                <button id="btn-android-refresh-all" class="btn btn-secondary btn-sm">刷新 Android 数据</button>
+              </div>
+            </div>
+            <div id="android-env-banner" class="notice">正在加载 Android 自动化环境状态...</div>
+            <div class="subtabs" id="android-subtabs">
+              <button class="subtab active" data-subtab="devices">1. ADB 设备管理</button>
+              <button class="subtab" data-subtab="pages">2. 页面结构分析</button>
+              <button class="subtab" data-subtab="flows">3. UI 测试步骤设计</button>
+              <button class="subtab" data-subtab="scripts">4. 代码生成与执行</button>
+              <button class="subtab" data-subtab="logs">5. Logcat 与崩溃/ANR 分析</button>
+              <button class="subtab" data-subtab="ai-diag">6. AI 自动化失败分析</button>
+            </div>
+
+            <!-- Subtab 1: ADB Devices -->
+            <div id="android-sub-devices" class="android-subpanel active">
+              <div class="card-header">
+                <h3>ADB 设备发现与纳管</h3>
+                <button id="btn-android-discover" class="btn btn-primary btn-sm">扫描本地 ADB 设备</button>
+              </div>
+              <form id="android-device-form" class="filters">
+                <input type="text" id="and-dev-serial" placeholder="设备序列号 (如 emulator-5554)" style="width:200px;" required />
+                <input type="text" id="and-dev-model" placeholder="机型 (如 Pixel 8)" style="width:150px;" />
+                <input type="text" id="and-dev-ver" placeholder="Android 版本 (如 14)" style="width:140px;" />
+                <input type="text" id="and-dev-res" placeholder="分辨率 (1080x2400)" style="width:150px;" />
+                <button type="submit" class="btn btn-secondary btn-sm">+ 手动登记设备</button>
+              </form>
+              <div id="android-devices-list" class="item-list"></div>
+            </div>
+
+            <!-- Subtab 2: Page Hierarchy Analysis -->
+            <div id="android-sub-pages" class="android-subpanel">
+              <div class="card-header">
+                <h3>Android UI 层级 XML 分析与智能定位推荐</h3>
+                <div class="btn-group">
+                  <button type="button" id="btn-and-load-sample-xml" class="btn btn-ghost btn-sm">载入示例登录页 XML</button>
+                  <button type="button" id="btn-and-analyze-page" class="btn btn-primary btn-sm">解析页面结构</button>
+                </div>
+              </div>
+              <div class="filters">
+                <input type="text" id="and-page-name" placeholder="页面名称（如：优购商城登录页）" style="width:210px;" />
+                <input type="text" id="and-page-pkg" placeholder="包名（如：com.demo.shop）" style="width:190px;" />
+                <input type="text" id="and-page-act" placeholder="Activity（可选）" style="width:190px;" />
+                <input type="text" id="and-page-serial" placeholder="设备序列号（勾选真机抓取时填写）" style="width:200px;" />
+                <label class="checkbox-label">
+                  <input type="checkbox" id="and-page-live" />
+                  从 ADB 设备实时抓取 XML
+                </label>
+              </div>
+              <textarea id="and-page-xml" class="code-editor" rows="7" placeholder="粘贴 uiautomator dump 导出的 XML 内容，或点击上方「载入示例登录页 XML」"></textarea>
+              <div id="and-page-feedback" class="form-feedback hidden" style="margin-top:8px;"></div>
+              <div id="android-pages-list" class="item-list" style="margin-top:12px;"></div>
+            </div>
+
+            <!-- Subtab 3: UI Test Step Design -->
+            <div id="android-sub-flows" class="android-subpanel">
+              <div class="card-header">
+                <h3>AI Android UI 测试步骤设计</h3>
+                <button type="button" id="btn-and-design-flow" class="btn btn-primary btn-sm">生成 UI 测试步骤流</button>
+              </div>
+              <div class="filters">
+                <select id="and-flow-page-select" style="width:240px;"></select>
+                <input type="text" id="and-flow-name" placeholder="流程名称（可选）" style="width:200px;" />
+                <input type="text" id="and-flow-goal" placeholder="测试场景目标（如：验证手机号密码登录及空值校验）" style="width:320px;" />
+                <label class="checkbox-label">
+                  <input type="checkbox" id="and-flow-negative" checked />
+                  包含异常前置校验
+                </label>
+              </div>
+              <div id="and-flow-feedback" class="form-feedback hidden" style="margin-bottom:10px;"></div>
+              <div id="android-flows-list" class="item-list"></div>
+            </div>
+
+            <!-- Subtab 4: Codegen & Appium / UIAutomator2 Execution -->
+            <div id="android-sub-scripts" class="android-subpanel">
+              <div class="card-header">
+                <h3>UI 自动化代码生成与 Appium / UIAutomator2 执行</h3>
+                <div class="btn-group">
+                  <select id="and-script-flow-select" style="width:220px;"></select>
+                  <select id="and-script-framework" style="width:200px;">
+                    <option value="appium_uiautomator2">Appium (UIAutomator2)</option>
+                    <option value="uiautomator2_python">UIAutomator2 (Python)</option>
+                  </select>
+                  <input type="text" id="and-script-device" placeholder="目标设备 UDID（可选）" style="width:160px;" />
+                  <button type="button" id="btn-and-gen-script" class="btn btn-primary btn-sm">生成自动化脚本</button>
+                </div>
+              </div>
+              <div id="and-script-feedback" class="form-feedback hidden" style="margin-bottom:10px;"></div>
+              <div id="android-scripts-list" class="item-list"></div>
+
+              <div id="android-script-editor-card" class="card hidden" style="margin-top:12px;">
+                <div class="card-header">
+                  <h3 id="and-editor-title">Android 脚本编辑器</h3>
+                  <div class="btn-group">
+                    <select id="and-exec-mode" style="width:190px;">
+                      <option value="dry_run">Dry-Run（定位符+门禁预检）</option>
+                      <option value="appium">Appium 真机/模拟器执行</option>
+                      <option value="uiautomator2">UIAutomator2 真机执行</option>
+                    </select>
+                    <button type="button" id="btn-and-save-script" class="btn btn-ghost btn-sm">保存代码</button>
+                    <button type="button" id="btn-and-approve-script" class="btn btn-secondary btn-sm">审核通过 (Approved)</button>
+                    <button type="button" id="btn-and-run-script" class="btn btn-primary btn-sm">▶ 执行脚本</button>
+                  </div>
+                </div>
+                <div id="and-script-meta" class="meta-row" style="margin-bottom:8px;"></div>
+                <textarea id="and-script-code" class="code-editor" rows="15"></textarea>
+              </div>
+
+              <div class="card" style="margin-top:12px;">
+                <div class="card-header">
+                  <h3>Android 执行历史记录</h3>
+                </div>
+                <div id="android-executions-list" class="item-list"></div>
+              </div>
+            </div>
+
+            <!-- Subtab 5: Logcat, Crash & ANR -->
+            <div id="android-sub-logs" class="android-subpanel">
+              <div class="card-header">
+                <h3>Logcat 日志、Java/Native Crash 与 ANR 分析</h3>
+                <div class="btn-group">
+                  <button type="button" id="btn-and-load-sample-log" class="btn btn-ghost btn-sm">载入示例 Logcat（含 Crash/ANR）</button>
+                  <button type="button" id="btn-and-analyze-log" class="btn btn-primary btn-sm">分析日志与崩溃/ANR</button>
+                </div>
+              </div>
+              <div class="filters">
+                <input type="text" id="and-log-title" value="Android 回归 Logcat 分析" placeholder="分析标题" style="width:210px;" />
+                <input type="text" id="and-log-pkg" placeholder="包名过滤（如 com.demo.shop）" style="width:190px;" />
+                <select id="and-log-level" style="width:120px;">
+                  <option value="V">全部级别 (V+)</option>
+                  <option value="D">Debug (D+)</option>
+                  <option value="I">Info (I+)</option>
+                  <option value="W">Warn (W+)</option>
+                  <option value="E">Error (E+)</option>
+                </select>
+                <input type="text" id="and-log-serial" placeholder="设备序列号（真机采集用）" style="width:170px;" />
+                <label class="checkbox-label">
+                  <input type="checkbox" id="and-log-live" />
+                  从 ADB 设备采集
+                </label>
+              </div>
+              <textarea id="and-log-content" class="code-editor" rows="7" placeholder="粘贴 adb logcat -v threadtime 日志内容，或点击上方「载入示例 Logcat」"></textarea>
+              <div id="and-log-feedback" class="form-feedback hidden" style="margin-top:8px;"></div>
+              <div id="android-logs-list" class="item-list" style="margin-top:12px;"></div>
+            </div>
+
+            <!-- Subtab 6: AI Failure Analysis -->
+            <div id="android-sub-ai-diag" class="android-subpanel">
+              <div class="card-header">
+                <h3>AI Android 自动化失败融合根因诊断</h3>
+                <button type="button" id="btn-and-run-ai-diag" class="btn btn-primary btn-sm">开始 AI 融合分析</button>
+              </div>
+              <p class="muted small">自动融合执行报错堆栈、当前页面 UI 层级 XML 与 Logcat 中的 Crash/ANR/网络/权限日志，精准识别崩溃、ANR、定位失效、弹窗遮挡或环境异常。</p>
+              <div class="grid-2">
+                <div class="stack">
+                  <label class="small"><strong>失败报错 / Traceback（或从「执行历史」点击一键分析）</strong></label>
+                  <textarea id="and-diag-error" class="code-editor" rows="6" placeholder="例如：NoSuchElementException: id=com.demo.shop:id/btn_login_v2"></textarea>
+                </div>
+                <div class="stack">
+                  <label class="small"><strong>关联 Logcat 日志（可选）</strong></label>
+                  <textarea id="and-diag-logcat" class="code-editor" rows="6" placeholder="粘贴失败时间段附近的 Logcat，可自动关联 Java/Native Crash 与 ANR"></textarea>
+                </div>
+              </div>
+              <div id="android-ai-diag-result" style="margin-top:12px;"></div>
+            </div>
+          </div>
+        </section>
+
         <!-- Report Center (v1.0.0) -->
         <section id="tab-reports" class="tab-panel">
           <div class="card">
@@ -445,6 +620,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=1.0.1"></script>
+  <script src="/static/app.js?v=1.1.0"></script>
 </body>
 </html>

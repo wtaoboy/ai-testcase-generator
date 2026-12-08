@@ -4,11 +4,12 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ai-testcase-generator"
-version = "1.0.0"
+version = "1.1.0"
 description = "AI 智能自动化测试设计与质量评估平台（本地可部署版）"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "appium-python-client>=6.7.0",
     "fastapi>=0.115.0",
     "httpx>=0.27.0",
     "openpyxl>=3.1.5",
@@ -18,6 +19,7 @@ dependencies = [
     "python-docx>=1.1.2",
     "python-multipart>=0.0.12",
     "sqlalchemy>=2.0.35",
+    "uiautomator2>=3.9.0",
     "uvicorn[standard]>=0.30.6",
 ]
 
@@ -31,6 +33,10 @@ dev = [
 
 [project.scripts]
 ai-testcase-generator = "ai_testcase_generator.cli:main"
+
+[[tool.uv.index]]
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+default = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ai_testcase_generator"]

@@ -141,3 +141,45 @@ def test_secret_redaction_hides_api_keys() -> None:
     assert "sk-1234567890abcdef" not in redacted
     assert "mysecretvalue" not in redacted
     assert "***REDACTED***" in redacted
+
+
+def test_static_checker_blocks_e402_zero_isclose_and_self_oracle_round() -> None:
+    bad_code = (
+        "import math\n\n"
+        "DATA = {'discount_ratio': round(1 / 3, 4)}\n"
+        "from target_module import calc\n\n"
+        "def test_oracle() -> None:\n"
+        "    assert math.isclose(calc(), DATA['discount_ratio'], rel_tol=0, abs_tol=0)\n"
+    )
+    static_ok, findings = CodegenService.check_static_quality(bad_code)
+    assert static_ok is False
+    assert any("E402" in f for f in findings)
+    assert any("isclose" in f for f in findings)
+    assert any("round" in f for f in findings)
+
+
+def test_ruff_normalizer_auto_fixes_unused_and_unsorted_imports() -> None:
+    messy_code = (
+        "import pytest\n"
+        "import json\n"
+        "from pathlib import Path\n\n"
+        "def test_clean() -> None:\n"
+        "    assert Path(__file__).name.endswith('.py') and pytest is not None\n"
+    )
+    cleaned, ruff_findings = CodegenService._normalize_and_check_ruff(messy_code)
+    assert ruff_findings == []
+    assert "import json" not in cleaned
+    assert cleaned.index("from pathlib import Path") < cleaned.index("import pytest")
+
+
+def test_extract_boundary_checklist_captures_all_comparisons() -> None:
+    from ai_testcase_generator.infrastructure.ai_provider import OpenAICompatibleProvider
+    from ai_testcase_generator.services.mutation_service import SAMPLE_TARGET_CODE
+
+    checklist = OpenAICompatibleProvider._extract_boundary_checklist(SAMPLE_TARGET_CODE)
+    joined = "\n".join(checklist)
+    assert "amt > 1000" in joined
+    assert "thr < amt" in joined
+    assert "total < 1" in joined
+    assert "total > 100000" in joined
+    assert "limit > 10" in joined

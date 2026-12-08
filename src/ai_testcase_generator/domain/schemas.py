@@ -8,6 +8,13 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from ai_testcase_generator.domain.enums import (
+    AndroidDeviceStatus,
+    AndroidExecutionMode,
+    AndroidFailureCategory,
+    AndroidFramework,
+    AndroidLocatorStrategy,
+    AndroidStabilityType,
+    AndroidUIAction,
     AutomationStatus,
     CaseType,
     CodegenMode,
@@ -561,6 +568,18 @@ class RepairReportSummary(BaseModel):
     success_rate: float
 
 
+class AndroidReportSummary(BaseModel):
+    device_count: int = 0
+    page_snapshot_count: int = 0
+    ui_flow_count: int = 0
+    script_count: int = 0
+    execution_count: int = 0
+    execution_pass_rate: float = 0.0
+    log_analysis_count: int = 0
+    total_crashes: int = 0
+    total_anrs: int = 0
+
+
 class ReportCenterResponse(BaseModel):
     project: ProjectRead
     generated_at: datetime
@@ -571,6 +590,7 @@ class ReportCenterResponse(BaseModel):
     execution_summary: ExecutionReportSummary
     mutation_summary: MutationReportSummary
     repair_summary: RepairReportSummary
+    android_summary: AndroidReportSummary | None = None
 
 
 class RuntimeConfigRead(BaseModel):
@@ -603,3 +623,347 @@ class LLMConnectivityResult(BaseModel):
     model_tested: str
     latency_ms: int
     message: str
+
+
+# ==================== v1.1.0 Android Automation Schemas ====================
+
+
+class AndroidEnvironmentStatus(BaseModel):
+    adb_available: bool
+    adb_path: str
+    adb_version: str = ""
+    connected_devices: int = 0
+    appium_sdk_installed: bool = False
+    uiautomator2_sdk_installed: bool = False
+    appium_server_url: str = "http://127.0.0.1:4723"
+    appium_server_reachable: bool = False
+    notes: list[str] = Field(default_factory=list)
+
+
+class AndroidDeviceCreate(BaseModel):
+    serial: str = Field(min_length=1, max_length=120)
+    alias: str = Field(default="", max_length=120)
+    model: str = Field(default="", max_length=120)
+    brand: str = Field(default="", max_length=80)
+    android_version: str = Field(default="", max_length=32)
+    api_level: str = Field(default="", max_length=16)
+    resolution: str = Field(default="", max_length=64)
+    status: AndroidDeviceStatus = AndroidDeviceStatus.OFFLINE
+    is_emulator: bool = False
+    notes: str = Field(default="", max_length=500)
+
+
+class AndroidDeviceRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    device_id: str
+    project_id: str
+    serial: str
+    alias: str
+    model: str
+    brand: str
+    android_version: str
+    api_level: str
+    resolution: str
+    battery_level: int | None
+    current_package: str
+    current_activity: str
+    status: AndroidDeviceStatus
+    is_emulator: bool
+    notes: str
+    last_seen_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AndroidDeviceDiscoverResponse(BaseModel):
+    adb_available: bool
+    message: str
+    discovered_count: int
+    devices: list[AndroidDeviceRead]
+
+
+class AndroidDeviceActionRequest(BaseModel):
+    action: str = Field(pattern="^(start_activity|clear_app_data|capture_logcat|dump_ui)$")
+    package_name: str = Field(default="", max_length=200)
+    activity_name: str = Field(default="", max_length=200)
+    max_lines: int = Field(default=300, ge=20, le=5000)
+
+
+class AndroidDeviceActionResponse(BaseModel):
+    ok: bool
+    serial: str
+    action: str
+    message: str
+    output: str = ""
+
+
+class AndroidLocatorCandidate(BaseModel):
+    strategy: AndroidLocatorStrategy
+    value: str
+    stability_score: int = Field(ge=0, le=100)
+    note: str = ""
+
+
+class AndroidUIElement(BaseModel):
+    element_id: str
+    resource_id: str = ""
+    text: str = ""
+    content_desc: str = ""
+    class_name: str = ""
+    package_name: str = ""
+    bounds: str = ""
+    center: list[int] = Field(default_factory=list)
+    clickable: bool = False
+    enabled: bool = True
+    checkable: bool = False
+    checked: bool = False
+    scrollable: bool = False
+    focusable: bool = False
+    password: bool = False
+    depth: int = 0
+    role: str = "container"
+    xpath: str = ""
+    recommended_locator: AndroidLocatorCandidate
+    locators: list[AndroidLocatorCandidate] = Field(default_factory=list)
+
+
+class AndroidPageAnalyzeRequest(BaseModel):
+    page_name: str = Field(min_length=1, max_length=150)
+    package_name: str = Field(default="", max_length=200)
+    activity_name: str = Field(default="", max_length=200)
+    device_serial: str = Field(default="", max_length=120)
+    xml_content: str = Field(default="")
+    capture_from_device: bool = False
+
+
+class AndroidPageSnapshotRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    page_id: str
+    project_id: str
+    device_serial: str
+    page_name: str
+    package_name: str
+    activity_name: str
+    xml_content: str
+    total_nodes: int
+    interactive_count: int
+    elements: list[AndroidUIElement]
+    accessibility_warnings: list[str]
+    page_summary: str
+    created_at: datetime
+
+
+class AndroidUIStep(BaseModel):
+    step_no: int = Field(ge=1)
+    action: AndroidUIAction
+    target_description: str = Field(min_length=1, max_length=200)
+    locator_strategy: AndroidLocatorStrategy = AndroidLocatorStrategy.ID
+    locator_value: str = Field(default="", max_length=500)
+    input_value: str = Field(default="", max_length=500)
+    expected_result: str = Field(default="", max_length=500)
+    timeout_sec: int = Field(default=10, ge=1, le=120)
+
+
+class AndroidUIFlowDesignRequest(BaseModel):
+    page_id: str
+    flow_name: str = Field(default="", max_length=180)
+    scenario_goal: str = Field(default="", max_length=1000)
+    requirement_id: str | None = None
+    case_id: str | None = None
+    include_negative_case: bool = True
+
+
+class AndroidUIFlowUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=180)
+    scenario_goal: str | None = Field(default=None, max_length=1000)
+    preconditions: list[str] | None = None
+    steps: list[AndroidUIStep] | None = None
+    expected_outcome: str | None = None
+
+
+class AndroidUIFlowRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    flow_id: str
+    project_id: str
+    page_id: str
+    requirement_id: str | None
+    case_id: str | None
+    name: str
+    scenario_goal: str
+    package_name: str
+    activity_name: str
+    preconditions: list[str]
+    steps: list[AndroidUIStep]
+    expected_outcome: str
+    provider_used: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class AndroidCodegenRequest(BaseModel):
+    flow_id: str
+    framework: AndroidFramework = AndroidFramework.APPIUM_UIAUTOMATOR2
+    script_name: str = Field(default="", max_length=150)
+    device_serial: str = Field(default="", max_length=120)
+    appium_server_url: str = Field(default="http://127.0.0.1:4723", max_length=300)
+    use_llm: bool = True
+
+
+class AndroidScriptUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=150)
+    code: str | None = None
+    review_status: SuiteReviewStatus | None = None
+
+
+class AndroidScriptRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    script_id: str
+    project_id: str
+    flow_id: str
+    page_id: str
+    name: str
+    framework: AndroidFramework
+    package_name: str
+    activity_name: str
+    code: str
+    syntax_valid: bool
+    static_passed: bool
+    static_findings: list[str]
+    security_passed: bool
+    security_findings: list[str]
+    review_status: SuiteReviewStatus
+    provider_used: str
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class AndroidExecuteRequest(BaseModel):
+    mode: AndroidExecutionMode = AndroidExecutionMode.DRY_RUN
+    device_serial: str = Field(default="", max_length=120)
+    appium_server_url: str = Field(default="", max_length=300)
+    timeout_seconds: int = Field(default=60, ge=5, le=300)
+    collect_logcat: bool = True
+    logcat_override: str = Field(default="")
+
+
+class AndroidExecutionStepResult(BaseModel):
+    node_id: str
+    status: ExecutionStatus
+    duration_ms: int = 0
+    error_message: str = ""
+    traceback: str = ""
+    missing_locators: list[str] = Field(default_factory=list)
+
+
+class AndroidLogEntry(BaseModel):
+    timestamp: str = ""
+    pid: str = ""
+    tid: str = ""
+    level: str = "I"
+    tag: str = ""
+    message: str = ""
+    line_no: int = 0
+
+
+class AndroidStabilityIssue(BaseModel):
+    issue_type: AndroidStabilityType
+    severity: RiskLevel
+    fingerprint: str
+    process_name: str = ""
+    pid: str = ""
+    thread_name: str = ""
+    exception_or_signal: str = ""
+    reason: str = ""
+    top_frame: str = ""
+    stack_trace: str = ""
+    line_no: int = 0
+    suggestion: str = ""
+
+
+class AndroidLogAnalyzeRequest(BaseModel):
+    title: str = Field(default="Android Logcat 日志分析", min_length=1, max_length=180)
+    device_serial: str = Field(default="", max_length=120)
+    package_filter: str = Field(default="", max_length=200)
+    min_level: str = Field(default="V", pattern="^[VDIWEFA]$")
+    tag_filter: str = Field(default="", max_length=120)
+    keyword: str = Field(default="", max_length=120)
+    logcat_content: str = Field(default="")
+    capture_from_device: bool = False
+    max_lines: int = Field(default=500, ge=20, le=10000)
+
+
+class AndroidLogAnalysisRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    analysis_id: str
+    project_id: str
+    device_serial: str
+    title: str
+    package_filter: str
+    total_lines: int
+    parsed_lines: int
+    level_counts: dict[str, int]
+    top_error_tags: dict[str, int]
+    crash_count: int
+    anr_count: int
+    stability_issues: list[AndroidStabilityIssue]
+    error_highlights: list[AndroidLogEntry]
+    network_errors: list[str]
+    permission_errors: list[str]
+    summary: str
+    recommendations: list[str]
+    created_at: datetime
+
+
+class AndroidFailureAnalysisRequest(BaseModel):
+    execution_id: str | None = None
+    error_log: str = Field(default="")
+    logcat_content: str = Field(default="")
+    page_xml: str = Field(default="")
+    script_id: str | None = None
+    page_id: str | None = None
+
+
+class AndroidFailureAnalysisResult(BaseModel):
+    execution_id: str | None = None
+    category: AndroidFailureCategory
+    severity: RiskLevel
+    confidence: float = Field(ge=0.0, le=1.0)
+    root_cause: str
+    evidence: list[str]
+    business_impact: str
+    locator_diagnostics: list[str] = Field(default_factory=list)
+    crash_anr_findings: list[AndroidStabilityIssue] = Field(default_factory=list)
+    script_fix_suggestions: list[str] = Field(default_factory=list)
+    dev_handoff_suggestions: list[str] = Field(default_factory=list)
+    provider_used: str = "local-rule-engine"
+
+
+class AndroidExecutionRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    execution_id: str
+    project_id: str
+    script_id: str
+    device_serial: str
+    framework: AndroidFramework
+    mode: AndroidExecutionMode
+    status: ExecutionStatus
+    total_count: int
+    passed_count: int
+    failed_count: int
+    error_count: int
+    duration_ms: int
+    stdout: str
+    stderr: str
+    logcat_snippet: str
+    crash_count: int
+    anr_count: int
+    step_results: list[AndroidExecutionStepResult]
+    ai_analysis: AndroidFailureAnalysisResult | None = None
+    created_at: datetime

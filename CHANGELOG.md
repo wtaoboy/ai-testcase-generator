@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.1.0 - 2026-12-08
+
+### Added (Android 自动化扩展)
+- **ADB 设备管理**：新增 `AdbClient` 与 `AndroidDeviceService`，支持 ADB/Appium/UIAutomator2 环境预检、本地设备自动扫描（型号/系统版本/API/分辨率/电量/前台 Activity）、离线设备登记、安全命令执行（启动 Activity、清数据、抓取 UI XML、采集 Logcat）与严格命令注入防线。
+- **Android 页面结构分析**：新增 `AndroidPageService`，支持解析 UIAutomator XML 层级树（内建 XXE 安全拦截）、控件角色推断、多定位器稳定度评分推荐（`resource-id` > `accessibility_id` > `UiSelector` > `text` > `xpath`）及可测试性/无障碍缺陷提醒。
+- **UI 测试步骤设计**：新增 `AndroidUIService.design_ui_flow`，基于页面控件自动设计结构化 UI 交互步骤流（含正向与异常前置校验），支持本地离线引擎与外部 LLM 增强。
+- **UI 自动化代码生成**：支持一键生成 **Appium (UIAutomator2)** 与 **UIAutomator2 (Python)** 双框架 pytest 自动化脚本，内建语法/静态/安全门禁与人工审核流转。
+- **Appium / UIAutomator2 执行**：新增 `AndroidExecutionService`，支持 `Dry-Run`（语法门禁 + 页面 XML 定位符一致性预检）、`Appium` 与 `UIAutomator2` 隔离执行、JUnit 解析与执行后自动关联 Logcat 崩溃/ANR 统计。
+- **Logcat 日志与崩溃/ANR 分析**：新增 `AndroidLogService`，支持 `threadtime`/`brief`/`time` 多格式解析、级别与高频错误 Tag 聚合、网络与权限异常识别，以及 **Java Fatal Exception**、**Native Crash (SIGSEGV/SIGABRT)** 与 **ANR** 堆栈指纹提取和修复建议。
+- **AI 自动化失败分析**：融合执行报错、页面层级 XML 与 Logcat 崩溃/ANR 证据，精准归因 `APP_CRASH` / `APP_ANR` / `LOCATOR_NOT_FOUND`（含相近 `resource-id` 推荐）/ `PERMISSION_OR_POPUP` / `TIMEOUT_WAIT` / `ENVIRONMENT_ERROR` / `ASSERTION_MISMATCH`。
+- **Web 控制台、报告中心与 CLI 演练**：新增「Android 自动化」6 子页签工作台、示例文件（`samples/android_login_hierarchy.xml`、`samples/android_sample_logcat.log`）、报告中心 Android 汇总模块及 `demo` 全链路演练。
+
 ## v1.0.0 - 2026-12-07
 
 ### Added (v0.9.0 Mutation Testing + v1.0.0 完整测试平台)

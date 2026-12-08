@@ -6,6 +6,7 @@ import ast
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -234,7 +235,30 @@ class CodegenService:
         seen_mock = False
         seen_test_data_key = False
         seen_cwd_path = False
+        seen_zero_isclose = False
+        seen_self_oracle_round = False
         private_imports: list[str] = []
+
+        # E402 check: module-level imports must stay at top of file (after optional docstring)
+        seen_non_import_stmt = False
+        for idx, stmt in enumerate(tree.body):
+            is_docstring = (
+                idx == 0
+                and isinstance(stmt, ast.Expr)
+                and isinstance(stmt.value, ast.Constant)
+                and isinstance(stmt.value.value, str)
+            )
+            if is_docstring:
+                continue
+            if isinstance(stmt, (ast.Import, ast.ImportFrom)):
+                if seen_non_import_stmt:
+                    findings.append(
+                        f"工程规范错误 (E402): 第 {stmt.lineno} 行的 import 未置于文件顶部，"
+                        "请将全部 import 移至模块顶部并排序"
+                    )
+                    break
+            else:
+                seen_non_import_stmt = True
 
         for ast_node in ast.walk(tree):
             if not seen_mock and (
@@ -256,13 +280,14 @@ class CodegenService:
                     "请改用 ['input']"
                 )
                 seen_test_data_key = True
-            if not seen_cwd_path and isinstance(ast_node, ast.Call):
+            if isinstance(ast_node, ast.Call):
                 func_name = ""
                 if isinstance(ast_node.func, ast.Name):
                     func_name = ast_node.func.id
                 elif isinstance(ast_node.func, ast.Attribute):
                     func_name = ast_node.func.attr
-                if func_name in {"Path", "open"} and ast_node.args:
+
+                if not seen_cwd_path and func_name in {"Path", "open"} and ast_node.args:
                     first_arg = ast_node.args[0]
                     if (
                         isinstance(first_arg, ast.Constant)
@@ -278,6 +303,40 @@ class CodegenService:
                             "Path(__file__).with_name('test_data.json')"
                         )
                         seen_cwd_path = True
+
+                if not seen_zero_isclose and func_name == "isclose":
+                    kw_vals = {
+                        kw.arg: kw.value.value
+                        for kw in ast_node.keywords
+                        if kw.arg in {"rel_tol", "abs_tol"}
+                        and isinstance(kw.value, ast.Constant)
+                        and isinstance(kw.value.value, (int, float))
+                    }
+                    if (
+                        "rel_tol" in kw_vals
+                        and "abs_tol" in kw_vals
+                        and kw_vals["rel_tol"] == 0
+                        and kw_vals["abs_tol"] == 0
+                    ):
+                        findings.append(
+                            "断言规范错误：math.isclose(..., rel_tol=0, abs_tol=0) "
+                            "等价于精确相等且易误解，请直接使用 == 断言"
+                        )
+                        seen_zero_isclose = True
+
+                if (
+                    not seen_self_oracle_round
+                    and func_name == "round"
+                    and ast_node.args
+                    and isinstance(ast_node.args[0], ast.BinOp)
+                    and isinstance(ast_node.args[0].op, ast.Div)
+                ):
+                    findings.append(
+                        "断言自证警告：预期值禁止使用 round(a / b, N) 复用实现公式，"
+                        "请改用独立字面量（如 0.3333 / 0.5）作为 Oracle"
+                    )
+                    seen_self_oracle_round = True
+
             if isinstance(ast_node, ast.ImportFrom) and ast_node.module != "__future__":
                 for alias in ast_node.names:
                     name = alias.name
@@ -298,12 +357,83 @@ class CodegenService:
         return len(findings) == 0, findings
 
     @staticmethod
+    def _normalize_and_check_ruff(code: str) -> tuple[str, list[str]]:
+        """Auto-format generated code with ruff (F401/I001/format) and report remaining errors."""
+        ruff_bin = shutil.which("ruff")
+        ruff_cmd_base = [ruff_bin] if ruff_bin else [sys.executable, "-m", "ruff"]
+        try:
+            with tempfile.TemporaryDirectory(prefix="atg_ruff_") as tmp_dir:
+                tmp_file = Path(tmp_dir) / "test_generated.py"
+                tmp_file.write_text(code, encoding="utf-8")
+                # Safe autofix: remove unused imports (F401) and sort imports (I001)
+                subprocess.run(
+                    [
+                        *ruff_cmd_base,
+                        "check",
+                        "--fix",
+                        "--select",
+                        "F401,I001",
+                        "--line-length",
+                        "100",
+                        str(tmp_file),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                subprocess.run(
+                    [
+                        *ruff_cmd_base,
+                        "format",
+                        "--line-length",
+                        "100",
+                        "--config",
+                        'format.quote-style="preserve"',
+                        str(tmp_file),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                formatted = tmp_file.read_text(encoding="utf-8")
+                chk = subprocess.run(
+                    [
+                        *ruff_cmd_base,
+                        "check",
+                        "--select",
+                        "E,F,I,UP,B,SIM",
+                        "--line-length",
+                        "100",
+                        "--output-format",
+                        "concise",
+                        str(tmp_file),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                if chk.returncode == 0:
+                    return formatted, []
+                lines = [
+                    ln.strip()
+                    for ln in (chk.stdout or "").splitlines()
+                    if "test_generated.py:" in ln
+                ]
+                findings = [
+                    f"Ruff 规范检查: {ln.split('test_generated.py:', 1)[-1]}" for ln in lines
+                ]
+                return formatted, findings[:8]
+        except Exception:
+            return code, []
+
+    @staticmethod
     def _dry_run_unit_source(
         code: str,
         target_source_code: str,
         target_module_name: str,
         test_data_map: dict[str, dict[str, Any]],
         timeout_seconds: int = 12,
+        verbose: bool = False,
     ) -> tuple[bool, str]:
         """Pre-delivery isolated smoke test verifying generated unit_source code runs green.
 
@@ -332,19 +462,21 @@ class CodegenService:
             env["TMP"] = str(root_dir)
             env["TEMP"] = str(root_dir)
             try:
+                cmd = [
+                    sys.executable,
+                    "-m",
+                    "pytest",
+                    str(test_file),
+                    "-o",
+                    "addopts=",
+                    "--noconftest",
+                    "-q",
+                    "--tb=short" if verbose else "--tb=line",
+                ]
+                if not verbose:
+                    cmd.insert(-2, "-x")
                 proc = subprocess.run(
-                    [
-                        sys.executable,
-                        "-m",
-                        "pytest",
-                        str(test_file),
-                        "-o",
-                        "addopts=",
-                        "--noconftest",
-                        "-x",
-                        "-q",
-                        "--tb=line",
-                    ],
+                    cmd,
                     cwd=root_dir,
                     env=env,
                     capture_output=True,
@@ -353,7 +485,10 @@ class CodegenService:
                 )
                 if proc.returncode == 0:
                     return True, ""
-                summary = (proc.stdout or proc.stderr).strip().splitlines()
+                raw_out = (proc.stdout or proc.stderr).strip()
+                if verbose:
+                    return False, raw_out[:3500]
+                summary = raw_out.splitlines()
                 tail = " | ".join(summary[-3:])[:260]
                 return False, f"交付前预跑失败 (exit={proc.returncode}): {tail}"
             except subprocess.TimeoutExpired:
@@ -503,26 +638,98 @@ class CodegenService:
         fallback_reason = draft.fallback_reason
         effective_test_data = draft.test_data_map or test_data_map
 
-        syntax_valid, security_passed, sec_findings = self.check_syntax_and_security(code)
-        static_passed, static_findings = self.check_static_quality(code)
+        def _evaluate_candidate(
+            candidate_code: str,
+        ) -> tuple[str, bool, bool, list[str], bool, list[str], str]:
+            syn, sec, s_findings = self.check_syntax_and_security(candidate_code)
+            normalized = candidate_code
+            r_findings: list[str] = []
+            if syn:
+                normalized, r_findings = self._normalize_and_check_ruff(candidate_code)
+            stat, st_findings = self.check_static_quality(normalized)
+            if r_findings:
+                st_findings.extend(r_findings)
+                stat = False
+            run_err_msg = ""
+            if (
+                codegen_mode == CodegenMode.UNIT_SOURCE
+                and syn
+                and sec
+                and provider_used != LocalRuleProvider.provider_name
+            ):
+                ok_run, run_err = self._dry_run_unit_source(
+                    code=normalized,
+                    target_source_code=target_source_code,
+                    target_module_name=mod_name,
+                    test_data_map=effective_test_data,
+                )
+                if not ok_run:
+                    run_err_msg = run_err
+            return normalized, syn, sec, s_findings, stat, st_findings, run_err_msg
 
-        # Pre-delivery smoke run for external LLM unit_source code (blocks KeyError/red delivery)
-        precheck_failed_msg = ""
-        if (
-            codegen_mode == CodegenMode.UNIT_SOURCE
-            and syntax_valid
-            and security_passed
-            and static_passed
-            and provider_used != LocalRuleProvider.provider_name
-        ):
-            ok_run, run_err = self._dry_run_unit_source(
-                code=code,
-                target_source_code=target_source_code,
-                target_module_name=mod_name,
-                test_data_map=effective_test_data,
+        (
+            code,
+            syntax_valid,
+            security_passed,
+            sec_findings,
+            static_passed,
+            static_findings,
+            precheck_failed_msg,
+        ) = _evaluate_candidate(code)
+
+        # Controlled up-to-2-round LLM self-correction with combined static + pytest feedback
+        repair_sys = (
+            "你是资深 Python 测试开发专家。你刚才生成的 pytest 套件在门禁检查或预跑中失败，"
+            "请根据真实被测源码与精确报错堆栈，一次性修复全部静态规范问题与失败测试，"
+            "输出完整可运行的 Python 文件（仅用 ```python 包裹输出完整代码，不要输出解释）。\n"
+            "铁律：\n"
+            "1. 仔细核对被测源码的真实返回值、字段名、边界条件（如 threshold >= amount 合法），"
+            "修正错误的测试预期或入参；\n"
+            "2. 严禁删除测试函数、严禁减少断言、严禁使用 pytest.skip/xfail 或 assert True；\n"
+            "3. 所有 import 置顶排序、无未使用导入、单行 ≤ 100 字符、预期值用独立字面量；\n"
+            "4. 严禁导入 subprocess/shutil/socket/requests/urllib/ctypes/pickle 或 eval/exec。"
+        )
+        for _round in range(2):
+            if (
+                syntax_valid
+                and security_passed
+                and static_passed
+                and not precheck_failed_msg
+            ) or provider_used == LocalRuleProvider.provider_name:
+                break
+
+            feedback_parts = [*sec_findings, *static_findings]
+            if precheck_failed_msg and codegen_mode == CodegenMode.UNIT_SOURCE:
+                _, detailed_tb = self._dry_run_unit_source(
+                    code=code,
+                    target_source_code=target_source_code,
+                    target_module_name=mod_name,
+                    test_data_map=effective_test_data,
+                    verbose=True,
+                )
+                feedback_parts.append(detailed_tb or precheck_failed_msg)
+
+            repair_user = json.dumps(
+                {
+                    "target_module_name": mod_name,
+                    "target_source_code": target_source_code,
+                    "failed_test_code": code,
+                    "gate_and_pytest_errors": "\n".join(feedback_parts),
+                },
+                ensure_ascii=False,
             )
-            if not ok_run:
-                precheck_failed_msg = run_err
+            fixed_code = self.provider.complete_code(repair_sys, repair_user)
+            if not (isinstance(fixed_code, str) and "def test_" in fixed_code):
+                break
+            (
+                code,
+                syntax_valid,
+                security_passed,
+                sec_findings,
+                static_passed,
+                static_findings,
+                precheck_failed_msg,
+            ) = _evaluate_candidate(fixed_code)
 
         if (
             not (syntax_valid and security_passed and static_passed) or precheck_failed_msg
@@ -543,6 +750,7 @@ class CodegenService:
                 target_source_code=target_source_code,
             )
             code = fallback_draft.code
+            code, fb_ruff = self._normalize_and_check_ruff(code)
             provider_used = fallback_draft.provider_used
             effective_test_data = fallback_draft.test_data_map or test_data_map
             fallback_reason = (
@@ -551,6 +759,9 @@ class CodegenService:
             )
             syntax_valid, security_passed, sec_findings = self.check_syntax_and_security(code)
             static_passed, static_findings = self.check_static_quality(code)
+            if fb_ruff:
+                static_findings.extend(fb_ruff)
+                static_passed = False
 
         suite_id: str | None = None
         if save_suite:

@@ -4,6 +4,11 @@ const state = {
   activeTab: "dashboard",
   suites: [],
   selectedSuiteId: null,
+  androidSubtab: "devices",
+  androidPages: [],
+  androidFlows: [],
+  androidScripts: [],
+  selectedAndroidScriptId: null,
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -131,6 +136,7 @@ async function refreshCurrentTab() {
   if (state.activeTab === "executions") await loadExecutions();
   if (state.activeTab === "repairs") await loadRepairs();
   if (state.activeTab === "mutation") await loadMutations();
+  if (state.activeTab === "android") await loadAndroidWorkspace();
   if (state.activeTab === "reports") await loadReportCenter();
 }
 
@@ -983,6 +989,25 @@ function bindEvents() {
   $("#btn-close-config").addEventListener("click", () => $("#config-modal").classList.add("hidden"));
   $("#config-form").addEventListener("submit", saveRuntimeConfig);
   $("#btn-test-llm").addEventListener("click", testLLMConnectivity);
+
+  // v1.1.0 Android Automation
+  $$("#android-subtabs .subtab").forEach((btn) => {
+    btn.addEventListener("click", () => switchAndroidSubtab(btn.dataset.subtab));
+  });
+  $("#btn-android-check-env").addEventListener("click", loadAndroidEnvironment);
+  $("#btn-android-refresh-all").addEventListener("click", loadAndroidWorkspace);
+  $("#btn-android-discover").addEventListener("click", discoverAndroidDevices);
+  $("#android-device-form").addEventListener("submit", registerAndroidDevice);
+  $("#btn-and-load-sample-xml").addEventListener("click", loadSampleAndroidPageXml);
+  $("#btn-and-analyze-page").addEventListener("click", analyzeAndroidPage);
+  $("#btn-and-design-flow").addEventListener("click", designAndroidFlow);
+  $("#btn-and-gen-script").addEventListener("click", generateAndroidScript);
+  $("#btn-and-save-script").addEventListener("click", saveAndroidScript);
+  $("#btn-and-approve-script").addEventListener("click", approveAndroidScript);
+  $("#btn-and-run-script").addEventListener("click", executeSelectedAndroidScript);
+  $("#btn-and-load-sample-log").addEventListener("click", loadSampleAndroidLogcat);
+  $("#btn-and-analyze-log").addEventListener("click", analyzeAndroidLogcat);
+  $("#btn-and-run-ai-diag").addEventListener("click", runAdhocAndroidFailureDiag);
 }
 
 /* ==================== v0.9.0 Mutation Testing ==================== */
@@ -1121,6 +1146,11 @@ async function loadReportCenter() {
       <div class="kpi-card"><div class="kpi-label">4. 需求覆盖率</div><div class="kpi-value">${r.coverage.requirement_coverage_rate}%</div><div class="muted small">测试点覆盖 ${r.coverage.test_point_coverage_rate}%</div></div>
       <div class="kpi-card"><div class="kpi-label">5. 自动化执行</div><div class="kpi-value">${r.execution_summary.average_pass_rate}%</div><div class="muted small">共 ${r.execution_summary.total_executions} 次 · 修复成功率 ${r.repair_summary.success_rate}%</div></div>
       <div class="kpi-card"><div class="kpi-label">6. Mutation 有效性</div><div class="kpi-value">${mutLatest}</div><div class="muted small">任务 ${r.mutation_summary.total_tasks} · 存活 ${r.mutation_summary.total_survived}</div></div>
+      ${
+        r.android_summary
+          ? `<div class="kpi-card"><div class="kpi-label">7. Android 自动化</div><div class="kpi-value">${r.android_summary.script_count} 脚本</div><div class="muted small">设备 ${r.android_summary.device_count} · 页面 ${r.android_summary.page_snapshot_count} · Crash ${r.android_summary.total_crashes} / ANR ${r.android_summary.total_anrs}</div></div>`
+          : ""
+      }
     </div>
     <div class="grid-2">
       <div class="card">
@@ -1190,6 +1220,632 @@ async function testLLMConnectivity() {
   } finally {
     btn.disabled = false;
   }
+}
+
+/* ==================== v1.1.0 Android Automation ==================== */
+function switchAndroidSubtab(name) {
+  state.androidSubtab = name;
+  $$("#android-subtabs .subtab").forEach((b) => b.classList.toggle("active", b.dataset.subtab === name));
+  $$(".android-subpanel").forEach((p) => p.classList.toggle("active", p.id === `android-sub-${name}`));
+}
+
+async function loadAndroidEnvironment() {
+  const banner = $("#android-env-banner");
+  try {
+    const env = await api("/api/android/environment");
+    banner.innerHTML = `
+      <div class="meta-row" style="margin-top:0;">
+        <span class="badge ${env.adb_available ? "badge-ok" : "badge-warn"}">ADB: ${env.adb_available ? "可用 (" + env.connected_devices + " 在线)" : "离线模式"}</span>
+        <span class="badge ${env.appium_sdk_installed ? "badge-ok" : "badge-neutral"}">Appium SDK: ${env.appium_sdk_installed ? "已安装" : "未安装"}</span>
+        <span class="badge ${env.appium_server_reachable ? "badge-ok" : "badge-neutral"}">Appium Server: ${env.appium_server_reachable ? "运行中" : "未连接"}</span>
+        <span class="badge ${env.uiautomator2_sdk_installed ? "badge-ok" : "badge-neutral"}">UIAutomator2 SDK: ${env.uiautomator2_sdk_installed ? "已安装" : "未安装"}</span>
+      </div>
+      ${env.notes.length ? `<div class="muted small" style="margin-top:6px;">${env.notes.map((n) => `• ${escapeHtml(n)}`).join("<br/>")}</div>` : ""}
+    `;
+  } catch (err) {
+    banner.textContent = `环境检测失败：${err.message}`;
+  }
+}
+
+async function loadAndroidWorkspace() {
+  if (!state.currentProjectId) return;
+  await Promise.all([
+    loadAndroidEnvironment(),
+    loadAndroidDevices(),
+    loadAndroidPages(),
+    loadAndroidFlows(),
+    loadAndroidScripts(),
+    loadAndroidExecutions(),
+    loadAndroidLogs(),
+  ]);
+}
+
+async function loadAndroidDevices() {
+  const pid = state.currentProjectId;
+  const items = await api(`/api/projects/${pid}/android/devices`);
+  const box = $("#android-devices-list");
+  if (!items.length) {
+    box.innerHTML = '<p class="muted">暂无纳管 Android 设备。可点击「扫描本地 ADB 设备」或手动登记设备。</p>';
+    return;
+  }
+  box.innerHTML = items
+    .map(
+      (d) => `
+      <div class="item-card">
+        <div class="item-head">
+          <div>
+            <div class="item-title">${escapeHtml(d.alias || d.model || d.serial)} <code>${escapeHtml(d.serial)}</code></div>
+            <div class="meta-row">
+              <span class="badge ${d.status === "device" ? "badge-ok" : "badge-warn"}">${escapeHtml(d.status)}</span>
+              ${d.brand || d.model ? `<span class="tag">${escapeHtml((d.brand + " " + d.model).trim())}</span>` : ""}
+              ${d.android_version ? `<span class="tag">Android ${escapeHtml(d.android_version)} (API ${escapeHtml(d.api_level || "-")})</span>` : ""}
+              ${d.resolution ? `<span class="tag">${escapeHtml(d.resolution)}</span>` : ""}
+              ${d.battery_level !== null ? `<span class="tag">电量 ${d.battery_level}%</span>` : ""}
+              ${d.current_package ? `<span class="muted small">当前前台: ${escapeHtml(d.current_package)}/${escapeHtml(d.current_activity)}</span>` : ""}
+            </div>
+          </div>
+          <div class="btn-group">
+            <button class="btn btn-danger btn-sm" onclick="deleteAndroidDevice('${d.device_id}')">移除</button>
+          </div>
+        </div>
+      </div>`
+    )
+    .join("");
+}
+
+window.deleteAndroidDevice = async (deviceId) => {
+  await api(`/api/projects/${state.currentProjectId}/android/devices/${deviceId}`, { method: "DELETE" });
+  showToast("已移除设备");
+  await loadAndroidDevices();
+};
+
+async function discoverAndroidDevices() {
+  const res = await api(`/api/projects/${state.currentProjectId}/android/devices/discover`, { method: "POST" });
+  showToast(res.message);
+  await loadAndroidDevices();
+}
+
+async function registerAndroidDevice(e) {
+  e.preventDefault();
+  try {
+    await api(`/api/projects/${state.currentProjectId}/android/devices`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        serial: $("#and-dev-serial").value.trim(),
+        model: $("#and-dev-model").value.trim(),
+        android_version: $("#and-dev-ver").value.trim(),
+        resolution: $("#and-dev-res").value.trim(),
+        status: "device",
+      }),
+    });
+    $("#and-dev-serial").value = "";
+    showToast("设备登记成功");
+    await loadAndroidDevices();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function loadSampleAndroidPageXml() {
+  const sample = await api("/api/android/samples/page-xml");
+  $("#and-page-name").value = sample.page_name;
+  $("#and-page-pkg").value = sample.package_name;
+  $("#and-page-act").value = sample.activity_name;
+  $("#and-page-xml").value = sample.xml_content;
+  setFeedback("#and-page-feedback", "info", "已载入示例登录页 UI 层级 XML，可直接点击「解析页面结构」。");
+}
+
+async function analyzeAndroidPage() {
+  const pid = state.currentProjectId;
+  const pageName = $("#and-page-name").value.trim() || "Android 页面快照";
+  const captureLive = $("#and-page-live").checked;
+  const xml = $("#and-page-xml").value.trim();
+  if (!captureLive && !xml) {
+    setFeedback("#and-page-feedback", "warn", "请先粘贴 XML 内容或点击「载入示例登录页 XML」。");
+    return;
+  }
+  try {
+    const page = await api(`/api/projects/${pid}/android/pages/analyze`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        page_name: pageName,
+        package_name: $("#and-page-pkg").value.trim(),
+        activity_name: $("#and-page-act").value.trim(),
+        device_serial: $("#and-page-serial").value.trim(),
+        xml_content: xml,
+        capture_from_device: captureLive,
+      }),
+    });
+    setFeedback("#and-page-feedback", "ok", `页面解析完成：${page.page_summary}`);
+    showToast(`解析成功：提取 ${page.elements.length} 个控件`);
+    await loadAndroidPages();
+  } catch (err) {
+    setFeedback("#and-page-feedback", "error", err.message);
+  }
+}
+
+async function loadAndroidPages() {
+  const pid = state.currentProjectId;
+  state.androidPages = await api(`/api/projects/${pid}/android/pages`);
+  const sel = $("#and-flow-page-select");
+  sel.innerHTML = state.androidPages.length
+    ? state.androidPages.map((p) => `<option value="${escapeHtml(p.page_id)}">${escapeHtml(p.page_name)} (${escapeHtml(p.page_id)})</option>`).join("")
+    : '<option value="">请先解析至少一个页面结构</option>';
+
+  const box = $("#android-pages-list");
+  if (!state.androidPages.length) {
+    box.innerHTML = '<p class="muted">暂无已解析的 Android 页面快照。</p>';
+    return;
+  }
+  box.innerHTML = state.androidPages
+    .map(
+      (p) => `
+      <div class="item-card">
+        <div class="item-head">
+          <div>
+            <div class="item-title">${escapeHtml(p.page_id)} · ${escapeHtml(p.page_name)}</div>
+            <div class="meta-row">
+              <span class="tag">${escapeHtml(p.package_name || "未知包名")}</span>
+              ${p.activity_name ? `<span class="tag">${escapeHtml(p.activity_name)}</span>` : ""}
+              <span class="badge badge-ok">控件 ${p.elements.length}（交互 ${p.interactive_count}）</span>
+              ${p.accessibility_warnings.length ? `<span class="badge badge-warn">风险提示 ${p.accessibility_warnings.length}</span>` : ""}
+            </div>
+          </div>
+          <button class="btn btn-secondary btn-sm" onclick="jumpDesignFlowForPage('${p.page_id}')">去设计 UI 测试步骤 →</button>
+        </div>
+        <p class="small muted" style="margin:6px 0;">${escapeHtml(p.page_summary)}</p>
+        ${
+          p.accessibility_warnings.length
+            ? `<div class="ambiguity-box"><strong>可测试性/定位风险：</strong><br/>${p.accessibility_warnings.map((w) => `• ${escapeHtml(w)}`).join("<br/>")}</div>`
+            : ""
+        }
+        <div class="table-wrap" style="margin-top:8px;">
+          <table>
+            <thead><tr><th>ID</th><th>角色</th><th>文本 / 描述</th><th>推荐定位器 (稳定度)</th><th>Bounds</th></tr></thead>
+            <tbody>
+              ${p.elements
+                .slice(0, 15)
+                .map(
+                  (el) => `
+                <tr>
+                  <td><code>${escapeHtml(el.element_id)}</code></td>
+                  <td><span class="tag">${escapeHtml(el.role)}</span></td>
+                  <td>${escapeHtml(el.text || el.content_desc || el.class_name.split(".").pop())}</td>
+                  <td><code>${escapeHtml(el.recommended_locator.strategy)}=${escapeHtml(el.recommended_locator.value)}</code> <span class="badge ${el.recommended_locator.stability_score >= 85 ? "badge-ok" : "badge-warn"}">${el.recommended_locator.stability_score}</span></td>
+                  <td class="muted small">${escapeHtml(el.bounds)}</td>
+                </tr>`
+                )
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>`
+    )
+    .join("");
+}
+
+window.jumpDesignFlowForPage = (pageId) => {
+  $("#and-flow-page-select").value = pageId;
+  switchAndroidSubtab("flows");
+};
+
+async function designAndroidFlow() {
+  const pid = state.currentProjectId;
+  const pageId = $("#and-flow-page-select").value;
+  if (!pageId) {
+    setFeedback("#and-flow-feedback", "warn", "请先在「2. 页面结构分析」解析一个 Android 页面。");
+    return;
+  }
+  try {
+    const flow = await api(`/api/projects/${pid}/android/flows/design`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        page_id: pageId,
+        flow_name: $("#and-flow-name").value.trim(),
+        scenario_goal: $("#and-flow-goal").value.trim(),
+        include_negative_case: $("#and-flow-negative").checked,
+      }),
+    });
+    setFeedback("#and-flow-feedback", "ok", `已生成 ${flow.steps.length} 步 UI 测试流程 (${flow.flow_id} · ${flow.provider_used})。`);
+    showToast(`UI 步骤设计完成：共 ${flow.steps.length} 步`);
+    await loadAndroidFlows();
+  } catch (err) {
+    setFeedback("#and-flow-feedback", "error", err.message);
+  }
+}
+
+async function loadAndroidFlows() {
+  const pid = state.currentProjectId;
+  state.androidFlows = await api(`/api/projects/${pid}/android/flows`);
+  const sel = $("#and-script-flow-select");
+  sel.innerHTML = state.androidFlows.length
+    ? state.androidFlows.map((f) => `<option value="${escapeHtml(f.flow_id)}">${escapeHtml(f.name)} (${escapeHtml(f.flow_id)})</option>`).join("")
+    : '<option value="">请先设计至少一条 UI 步骤流</option>';
+
+  const box = $("#android-flows-list");
+  if (!state.androidFlows.length) {
+    box.innerHTML = '<p class="muted">暂无 UI 测试步骤流，请在上方选择页面后点击生成。</p>';
+    return;
+  }
+  box.innerHTML = state.androidFlows
+    .map(
+      (f) => `
+      <div class="item-card">
+        <div class="item-head">
+          <div>
+            <div class="item-title">${escapeHtml(f.flow_id)} · ${escapeHtml(f.name)}</div>
+            <div class="meta-row">
+              <span class="tag">${escapeHtml(f.package_name || "Android App")}</span>
+              <span class="tag">${f.steps.length} 步骤</span>
+              <span class="muted small">引擎: ${escapeHtml(f.provider_used)}</span>
+            </div>
+          </div>
+          <div class="btn-group">
+            <button class="btn btn-secondary btn-sm" onclick="jumpCodegenForFlow('${f.flow_id}')">去生成 Appium/U2 代码 →</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteAndroidFlow('${f.flow_id}')">删除</button>
+          </div>
+        </div>
+        <div class="table-wrap" style="margin-top:8px;">
+          <table>
+            <thead><tr><th>#</th><th>动作</th><th>步骤说明</th><th>定位策略与值</th><th>输入 / 预期结果</th></tr></thead>
+            <tbody>
+              ${f.steps
+                .map(
+                  (s) => `
+                <tr>
+                  <td>${s.step_no}</td>
+                  <td><span class="tag">${escapeHtml(s.action)}</span></td>
+                  <td>${escapeHtml(s.target_description)}</td>
+                  <td><code>${escapeHtml(s.locator_strategy)}=${escapeHtml(s.locator_value)}</code></td>
+                  <td class="small">${s.input_value ? `<div>输入: <code>${escapeHtml(s.input_value)}</code></div>` : ""}${escapeHtml(s.expected_result)}</td>
+                </tr>`
+                )
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>`
+    )
+    .join("");
+}
+
+window.jumpCodegenForFlow = (flowId) => {
+  $("#and-script-flow-select").value = flowId;
+  switchAndroidSubtab("scripts");
+};
+
+window.deleteAndroidFlow = async (flowId) => {
+  await api(`/api/projects/${state.currentProjectId}/android/flows/${flowId}`, { method: "DELETE" });
+  showToast("已删除 UI 测试步骤流");
+  await loadAndroidFlows();
+};
+
+async function generateAndroidScript() {
+  const pid = state.currentProjectId;
+  const flowId = $("#and-script-flow-select").value;
+  if (!flowId) {
+    setFeedback("#and-script-feedback", "warn", "请先在「3. UI 测试步骤设计」生成一条测试流程。");
+    return;
+  }
+  try {
+    const script = await api(`/api/projects/${pid}/android/scripts/generate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        flow_id: flowId,
+        framework: $("#and-script-framework").value,
+        device_serial: $("#and-script-device").value.trim(),
+      }),
+    });
+    state.selectedAndroidScriptId = script.script_id;
+    setFeedback("#and-script-feedback", "ok", `已生成 ${script.framework} 自动化脚本 ${script.script_id}。`);
+    showToast("Android 自动化脚本生成成功");
+    await loadAndroidScripts();
+    openAndroidScriptEditor(script.script_id);
+  } catch (err) {
+    setFeedback("#and-script-feedback", "error", err.message);
+  }
+}
+
+async function loadAndroidScripts() {
+  const pid = state.currentProjectId;
+  state.androidScripts = await api(`/api/projects/${pid}/android/scripts`);
+  const box = $("#android-scripts-list");
+  if (!state.androidScripts.length) {
+    box.innerHTML = '<p class="muted">暂无 Android 自动化脚本。</p>';
+    return;
+  }
+  box.innerHTML = state.androidScripts
+    .map(
+      (s) => `
+      <div class="item-card">
+        <div class="item-head">
+          <div>
+            <div class="item-title">${escapeHtml(s.script_id)} · ${escapeHtml(s.name)}</div>
+            <div class="meta-row">
+              <span class="tag">${escapeHtml(s.framework)}</span>
+              <span class="badge ${s.review_status === "Approved" ? "badge-ok" : "badge-warn"}">${escapeHtml(s.review_status)}</span>
+              <span class="badge ${s.syntax_valid && s.security_passed ? "badge-ok" : "badge-danger"}">门禁: ${s.syntax_valid && s.security_passed ? "通过" : "异常"}</span>
+              <span class="muted small">v${s.version} · ${escapeHtml(s.provider_used)}</span>
+            </div>
+          </div>
+          <div class="btn-group">
+            <button class="btn btn-ghost btn-sm" onclick="openAndroidScriptEditor('${s.script_id}')">查看/编辑与执行</button>
+          </div>
+        </div>
+      </div>`
+    )
+    .join("");
+}
+
+window.openAndroidScriptEditor = (scriptId) => {
+  const s = state.androidScripts.find((x) => x.script_id === scriptId);
+  if (!s) return;
+  state.selectedAndroidScriptId = scriptId;
+  $("#and-editor-title").textContent = `Android 脚本编辑器 · ${s.script_id} (${s.framework})`;
+  $("#and-script-meta").innerHTML = `
+    <span class="badge ${s.syntax_valid ? "badge-ok" : "badge-danger"}">语法: ${s.syntax_valid ? "通过" : "失败"}</span>
+    <span class="badge ${s.static_passed ? "badge-ok" : "badge-warn"}">静态: ${s.static_passed ? "通过" : "提示"}</span>
+    <span class="badge ${s.security_passed ? "badge-ok" : "badge-danger"}">安全: ${s.security_passed ? "通过" : "拦截"}</span>
+    <span class="badge ${s.review_status === "Approved" ? "badge-ok" : "badge-warn"}">审核: ${escapeHtml(s.review_status)}</span>
+  `;
+  $("#and-script-code").value = s.code;
+  $("#android-script-editor-card").classList.remove("hidden");
+};
+
+async function saveAndroidScript() {
+  if (!state.selectedAndroidScriptId) return;
+  try {
+    const updated = await api(
+      `/api/projects/${state.currentProjectId}/android/scripts/${state.selectedAndroidScriptId}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: $("#and-script-code").value }),
+      }
+    );
+    showToast(`脚本已保存 (v${updated.version})`);
+    await loadAndroidScripts();
+    openAndroidScriptEditor(updated.script_id);
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function approveAndroidScript() {
+  if (!state.selectedAndroidScriptId) return;
+  try {
+    const updated = await api(
+      `/api/projects/${state.currentProjectId}/android/scripts/${state.selectedAndroidScriptId}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ review_status: "Approved" }),
+      }
+    );
+    showToast("脚本审核已通过 (Approved)");
+    await loadAndroidScripts();
+    openAndroidScriptEditor(updated.script_id);
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function executeSelectedAndroidScript() {
+  if (!state.selectedAndroidScriptId) return;
+  try {
+    const exec = await api(
+      `/api/projects/${state.currentProjectId}/android/scripts/${state.selectedAndroidScriptId}/execute`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: $("#and-exec-mode").value,
+          device_serial: $("#and-script-device").value.trim(),
+        }),
+      }
+    );
+    showToast(`Android 执行完成：${exec.status} (${exec.passed_count}/${exec.total_count})`);
+    await loadAndroidExecutions();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function loadAndroidExecutions() {
+  const pid = state.currentProjectId;
+  const items = await api(`/api/projects/${pid}/android/executions`);
+  const box = $("#android-executions-list");
+  if (!items.length) {
+    box.innerHTML = '<p class="muted">暂无 Android 自动化执行记录。</p>';
+    return;
+  }
+  box.innerHTML = items
+    .map(
+      (ex) => `
+      <div class="item-card">
+        <div class="item-head">
+          <div>
+            <div class="item-title">${escapeHtml(ex.execution_id)} · ${escapeHtml(ex.script_id)}</div>
+            <div class="meta-row">
+              <span class="badge ${ex.status === "Passed" ? "badge-ok" : "badge-danger"}">${escapeHtml(ex.status)}</span>
+              <span class="tag">${escapeHtml(ex.mode)} / ${escapeHtml(ex.framework)}</span>
+              <span class="tag">通过 ${ex.passed_count}/${ex.total_count}</span>
+              ${ex.crash_count ? `<span class="badge badge-danger">Crash ${ex.crash_count}</span>` : ""}
+              ${ex.anr_count ? `<span class="badge badge-danger">ANR ${ex.anr_count}</span>` : ""}
+              <span class="muted small">${ex.duration_ms}ms</span>
+            </div>
+          </div>
+          <button class="btn btn-secondary btn-sm" onclick="diagnoseAndroidExecution('${ex.execution_id}')">AI 失败分析</button>
+        </div>
+        ${ex.stdout ? `<div class="small muted" style="margin-top:6px;">${escapeHtml(ex.stdout)}</div>` : ""}
+        ${
+          ex.step_results
+            .filter((sr) => sr.status !== "Passed")
+            .map(
+              (sr) =>
+                `<div class="ambiguity-box"><strong>${escapeHtml(sr.node_id)} (${escapeHtml(sr.status)})：</strong>${escapeHtml(sr.error_message)}</div>`
+            )
+            .join("")
+        }
+      </div>`
+    )
+    .join("");
+}
+
+window.diagnoseAndroidExecution = async (executionId) => {
+  switchAndroidSubtab("ai-diag");
+  try {
+    const res = await api(`/api/projects/${state.currentProjectId}/android/failure-analysis`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ execution_id: executionId }),
+    });
+    renderAndroidFailureDiagnosis(res);
+    showToast(`AI 诊断完成：${res.category}`);
+  } catch (err) {
+    showToast(err.message);
+  }
+};
+
+async function loadSampleAndroidLogcat() {
+  const sample = await api("/api/android/samples/logcat");
+  $("#and-log-title").value = sample.title;
+  $("#and-log-pkg").value = sample.package_filter;
+  $("#and-log-content").value = sample.logcat_content;
+  setFeedback("#and-log-feedback", "info", "已载入含 Java Crash / Native Crash / ANR / 网络异常的示例 Logcat，点击「分析日志与崩溃/ANR」查看报告。");
+}
+
+async function analyzeAndroidLogcat() {
+  const pid = state.currentProjectId;
+  const captureLive = $("#and-log-live").checked;
+  const content = $("#and-log-content").value.trim();
+  if (!captureLive && !content) {
+    setFeedback("#and-log-feedback", "warn", "请粘贴 Logcat 日志或点击「载入示例 Logcat」。");
+    return;
+  }
+  try {
+    const res = await api(`/api/projects/${pid}/android/logs/analyze`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: $("#and-log-title").value.trim() || "Android Logcat 分析",
+        package_filter: $("#and-log-pkg").value.trim(),
+        min_level: $("#and-log-level").value,
+        device_serial: $("#and-log-serial").value.trim(),
+        logcat_content: content,
+        capture_from_device: captureLive,
+      }),
+    });
+    setFeedback("#and-log-feedback", "ok", res.summary);
+    showToast(`分析完成：Crash ${res.crash_count}，ANR ${res.anr_count}`);
+    await loadAndroidLogs();
+  } catch (err) {
+    setFeedback("#and-log-feedback", "error", err.message);
+  }
+}
+
+async function loadAndroidLogs() {
+  const pid = state.currentProjectId;
+  const items = await api(`/api/projects/${pid}/android/logs`);
+  const box = $("#android-logs-list");
+  if (!items.length) {
+    box.innerHTML = '<p class="muted">暂无 Logcat 日志分析报告。</p>';
+    return;
+  }
+  box.innerHTML = items
+    .map(
+      (r) => `
+      <div class="item-card">
+        <div class="item-head">
+          <div>
+            <div class="item-title">${escapeHtml(r.analysis_id)} · ${escapeHtml(r.title)}</div>
+            <div class="meta-row">
+              <span class="badge ${r.crash_count > 0 ? "badge-danger" : "badge-ok"}">Crash: ${r.crash_count}</span>
+              <span class="badge ${r.anr_count > 0 ? "badge-danger" : "badge-ok"}">ANR: ${r.anr_count}</span>
+              <span class="tag">解析 ${r.parsed_lines}/${r.total_lines} 行</span>
+              ${Object.entries(r.level_counts).map(([k, v]) => `<span class="tag">${escapeHtml(k)}: ${v}</span>`).join("")}
+            </div>
+          </div>
+          <span class="muted small">${new Date(r.created_at).toLocaleString()}</span>
+        </div>
+        <p class="small" style="margin:6px 0;">${escapeHtml(r.summary)}</p>
+        <div class="notice">${r.recommendations.map((x) => `<div>• ${escapeHtml(x)}</div>`).join("")}</div>
+        ${
+          r.stability_issues.length
+            ? r.stability_issues
+                .map(
+                  (s) => `
+              <div class="item-card" style="margin-top:8px; border-color:#fecaca;">
+                <div class="meta-row" style="margin-top:0;">
+                  <span class="badge badge-danger">${escapeHtml(s.issue_type)}</span>
+                  <span class="tag">指纹 ${escapeHtml(s.fingerprint)}</span>
+                  ${s.process_name ? `<span class="tag">${escapeHtml(s.process_name)} (PID ${escapeHtml(s.pid || "-")})</span>` : ""}
+                  <span class="muted small">L${s.line_no}</span>
+                </div>
+                <div class="small" style="margin-top:6px;"><strong>异常/信号：</strong>${escapeHtml(s.exception_or_signal)}</div>
+                <div class="small"><strong>原因：</strong>${escapeHtml(s.reason)}</div>
+                ${s.top_frame ? `<div class="small"><strong>顶层业务帧：</strong><code>${escapeHtml(s.top_frame)}</code></div>` : ""}
+                <div class="small"><strong>修复建议：</strong>${escapeHtml(s.suggestion)}</div>
+                <div class="stack-trace">${escapeHtml(s.stack_trace)}</div>
+              </div>`
+                )
+                .join("")
+            : ""
+        }
+      </div>`
+    )
+    .join("");
+}
+
+async function runAdhocAndroidFailureDiag() {
+  const pid = state.currentProjectId;
+  const errLog = $("#and-diag-error").value.trim();
+  const logcat = $("#and-diag-logcat").value.trim();
+  const pageId = state.androidPages.length ? state.androidPages[0].page_id : null;
+  if (!errLog && !logcat) {
+    showToast("请先输入失败报错或 Logcat 日志");
+    return;
+  }
+  try {
+    const res = await api(`/api/projects/${pid}/android/failure-analysis`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        error_log: errLog,
+        logcat_content: logcat,
+        page_id: pageId,
+      }),
+    });
+    renderAndroidFailureDiagnosis(res);
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+function renderAndroidFailureDiagnosis(res) {
+  const box = $("#android-ai-diag-result");
+  box.innerHTML = `
+    <div class="item-card">
+      <div class="meta-row" style="margin-top:0;">
+        <span class="badge badge-danger">失败归因: ${escapeHtml(res.category)}</span>
+        <span class="badge ${res.severity === "High" ? "badge-danger" : "badge-warn"}">严重度: ${escapeHtml(res.severity)}</span>
+        <span class="tag">置信度: ${Math.round(res.confidence * 100)}%</span>
+        <span class="muted small">分析引擎: ${escapeHtml(res.provider_used)}</span>
+      </div>
+      <div class="item-body">
+        <p><strong>根因分析：</strong>${escapeHtml(res.root_cause)}</p>
+        <p><strong>业务影响：</strong>${escapeHtml(res.business_impact)}</p>
+        ${res.evidence.length ? `<strong>关键证据链：</strong><ul>${res.evidence.map((e) => `<li>${escapeHtml(e)}</li>`).join("")}</ul>` : ""}
+        ${res.locator_diagnostics.length ? `<strong>定位器诊断：</strong><ul>${res.locator_diagnostics.map((d) => `<li>${escapeHtml(d)}</li>`).join("")}</ul>` : ""}
+        ${res.script_fix_suggestions.length ? `<strong>自动化脚本优化建议：</strong><ul>${res.script_fix_suggestions.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ul>` : ""}
+        ${res.dev_handoff_suggestions.length ? `<strong>开发排查/提单建议：</strong><ul>${res.dev_handoff_suggestions.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ul>` : ""}
+      </div>
+    </div>
+  `;
 }
 
 (async function init() {

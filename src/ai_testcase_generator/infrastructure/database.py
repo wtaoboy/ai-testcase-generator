@@ -83,6 +83,24 @@ class ProjectORM(Base):
     mutation_tasks: Mapped[list[MutationTaskORM]] = relationship(
         back_populates="project", cascade="all, delete-orphan"
     )
+    android_devices: Mapped[list[AndroidDeviceORM]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
+    android_pages: Mapped[list[AndroidPageSnapshotORM]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
+    android_flows: Mapped[list[AndroidUIFlowORM]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
+    android_scripts: Mapped[list[AndroidScriptORM]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
+    android_executions: Mapped[list[AndroidExecutionORM]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
+    android_log_analyses: Mapped[list[AndroidLogAnalysisORM]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
     operation_logs: Mapped[list[OperationLogORM]] = relationship(
         back_populates="project", cascade="all, delete-orphan"
     )
@@ -428,6 +446,244 @@ class MutantResultORM(Base):
     suggestion: Mapped[str] = mapped_column(Text, default="", nullable=False)
 
     task: Mapped[MutationTaskORM] = relationship(back_populates="mutants")
+
+
+class AndroidDeviceORM(Base):
+    """v1.1.0 ADB managed Android device record."""
+
+    __tablename__ = "android_devices"
+
+    device_id: Mapped[str] = mapped_column(
+        String(32), primary_key=True, default=lambda: new_id("DEV")
+    )
+    project_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    serial: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    alias: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    model: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    brand: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    android_version: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    api_level: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    resolution: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    battery_level: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    current_package: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    current_activity: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="offline", nullable=False)
+    is_emulator: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+    project: Mapped[ProjectORM] = relationship(back_populates="android_devices")
+
+
+class AndroidPageSnapshotORM(Base):
+    """v1.1.0 Parsed Android UI hierarchy XML snapshot."""
+
+    __tablename__ = "android_page_snapshots"
+
+    page_id: Mapped[str] = mapped_column(
+        String(32), primary_key=True, default=lambda: new_id("APG")
+    )
+    project_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    device_serial: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    page_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    package_name: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    activity_name: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    xml_content: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    total_nodes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    interactive_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    elements: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    accessibility_warnings: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    page_summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+    project: Mapped[ProjectORM] = relationship(back_populates="android_pages")
+    flows: Mapped[list[AndroidUIFlowORM]] = relationship(
+        back_populates="page", cascade="all, delete-orphan"
+    )
+
+
+class AndroidUIFlowORM(Base):
+    """v1.1.0 Structured Android UI test step design flow."""
+
+    __tablename__ = "android_ui_flows"
+
+    flow_id: Mapped[str] = mapped_column(
+        String(32), primary_key=True, default=lambda: new_id("AFLOW")
+    )
+    project_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    page_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("android_page_snapshots.page_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    requirement_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    case_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    name: Mapped[str] = mapped_column(String(180), nullable=False)
+    scenario_goal: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    package_name: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    activity_name: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    preconditions: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    steps: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    expected_outcome: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    provider_used: Mapped[str] = mapped_column(
+        String(100), default="local-rule-engine", nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+    project: Mapped[ProjectORM] = relationship(back_populates="android_flows")
+    page: Mapped[AndroidPageSnapshotORM] = relationship(back_populates="flows")
+    scripts: Mapped[list[AndroidScriptORM]] = relationship(
+        back_populates="flow", cascade="all, delete-orphan"
+    )
+
+
+class AndroidScriptORM(Base):
+    """v1.1.0 Generated Appium / UIAutomator2 automation test script."""
+
+    __tablename__ = "android_scripts"
+
+    script_id: Mapped[str] = mapped_column(
+        String(32), primary_key=True, default=lambda: new_id("ASCR")
+    )
+    project_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    flow_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("android_ui_flows.flow_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    page_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(150), nullable=False)
+    framework: Mapped[str] = mapped_column(
+        String(64), default="appium_uiautomator2", nullable=False
+    )
+    package_name: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    activity_name: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    code: Mapped[str] = mapped_column(Text, nullable=False)
+    syntax_valid: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    static_passed: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    static_findings: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    security_passed: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    security_findings: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    review_status: Mapped[str] = mapped_column(String(32), default="Draft", nullable=False)
+    provider_used: Mapped[str] = mapped_column(
+        String(100), default="local-rule-engine", nullable=False
+    )
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+    project: Mapped[ProjectORM] = relationship(back_populates="android_scripts")
+    flow: Mapped[AndroidUIFlowORM] = relationship(back_populates="scripts")
+    executions: Mapped[list[AndroidExecutionORM]] = relationship(
+        back_populates="script", cascade="all, delete-orphan"
+    )
+
+
+class AndroidExecutionORM(Base):
+    """v1.1.0 Android UI automation execution result with logcat & AI failure analysis."""
+
+    __tablename__ = "android_executions"
+
+    execution_id: Mapped[str] = mapped_column(
+        String(32), primary_key=True, default=lambda: new_id("AEXEC")
+    )
+    project_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    script_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("android_scripts.script_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    device_serial: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    framework: Mapped[str] = mapped_column(
+        String(64), default="appium_uiautomator2", nullable=False
+    )
+    mode: Mapped[str] = mapped_column(String(32), default="dry_run", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="Passed", nullable=False)
+    total_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    passed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    failed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    error_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    stdout: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    stderr: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    logcat_snippet: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    crash_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    anr_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    step_results: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    ai_analysis: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+    project: Mapped[ProjectORM] = relationship(back_populates="android_executions")
+    script: Mapped[AndroidScriptORM] = relationship(back_populates="executions")
+
+
+class AndroidLogAnalysisORM(Base):
+    """v1.1.0 Android Logcat, Crash, and ANR analysis report."""
+
+    __tablename__ = "android_log_analyses"
+
+    analysis_id: Mapped[str] = mapped_column(
+        String(32), primary_key=True, default=lambda: new_id("ALOG")
+    )
+    project_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    device_serial: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    title: Mapped[str] = mapped_column(String(180), nullable=False)
+    package_filter: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    total_lines: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    parsed_lines: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    level_counts: Mapped[dict[str, int]] = mapped_column(JSON, default=dict, nullable=False)
+    top_error_tags: Mapped[dict[str, int]] = mapped_column(JSON, default=dict, nullable=False)
+    crash_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    anr_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    stability_issues: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
+    error_highlights: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
+    network_errors: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    permission_errors: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    recommendations: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+    project: Mapped[ProjectORM] = relationship(back_populates="android_log_analyses")
 
 
 class OperationLogORM(Base):

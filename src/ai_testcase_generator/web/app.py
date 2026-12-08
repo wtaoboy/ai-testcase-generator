@@ -20,6 +20,7 @@ from ai_testcase_generator.infrastructure.logging_utils import configure_logging
 from ai_testcase_generator.services.codegen_service import ValidationError
 from ai_testcase_generator.services.project_service import NotFoundError
 from ai_testcase_generator.web.routes import (
+    android,
     automation,
     platform,
     projects,
@@ -77,6 +78,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(quality.router)
     app.include_router(automation.router)
     app.include_router(platform.router)
+    app.include_router(android.router)
 
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")

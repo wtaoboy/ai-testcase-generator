@@ -12,12 +12,23 @@ import uvicorn
 from ai_testcase_generator import __version__
 from ai_testcase_generator.config import get_settings
 from ai_testcase_generator.domain.enums import (
+    AndroidDeviceStatus,
+    AndroidExecutionMode,
+    AndroidFramework,
     CodegenMode,
     ExecutionScope,
     ReviewStatus,
     SuiteReviewStatus,
 )
 from ai_testcase_generator.domain.schemas import (
+    AndroidCodegenRequest,
+    AndroidDeviceCreate,
+    AndroidExecuteRequest,
+    AndroidFailureAnalysisRequest,
+    AndroidLogAnalyzeRequest,
+    AndroidPageAnalyzeRequest,
+    AndroidScriptUpdate,
+    AndroidUIFlowDesignRequest,
     ExecuteSuiteRequest,
     MutationTaskCreate,
     ProjectCreate,
@@ -27,6 +38,17 @@ from ai_testcase_generator.domain.schemas import (
 )
 from ai_testcase_generator.infrastructure.database import init_db
 from ai_testcase_generator.infrastructure.logging_utils import configure_logging
+from ai_testcase_generator.services.android_device_service import AndroidDeviceService
+from ai_testcase_generator.services.android_execution_service import AndroidExecutionService
+from ai_testcase_generator.services.android_log_service import (
+    SAMPLE_LOGCAT_CONTENT,
+    AndroidLogService,
+)
+from ai_testcase_generator.services.android_page_service import (
+    SAMPLE_LOGIN_HIERARCHY_XML,
+    AndroidPageService,
+)
+from ai_testcase_generator.services.android_ui_service import AndroidUIService
 from ai_testcase_generator.services.codegen_service import CodegenService
 from ai_testcase_generator.services.execution_service import TestExecutionService
 from ai_testcase_generator.services.export_service import ExportService
@@ -58,8 +80,8 @@ def run_demo() -> int:
     with db_mgr.session() as db:
         proj = ProjectService(db).create_project(
             ProjectCreate(
-                name="本地演示项目 - 优惠券校验中心 (v1.0.0)",
-                description="由 CLI demo 自动创建的 v1.0.0 语义对齐全平台闭环演示项目",
+                name="本地演示项目 - 优惠券与 Android 自动化 (v1.1.0)",
+                description="由 CLI demo 自动创建的 v1.1.0 全平台 + Android 自动化扩展闭环演示项目",
             )
         )
         reqs, sections, provider = RequirementService(db).parse_and_create_from_text(
@@ -142,7 +164,77 @@ def run_demo() -> int:
                 timeout_per_mutant=5,
             ),
         )
-        # v1.0.0: Export unified comprehensive Markdown quality report & standalone runnable bundle
+        # v1.1.0: Android Automation end-to-end showcase
+        android_dev = AndroidDeviceService(db, settings=settings).register_device(
+            proj.id,
+            AndroidDeviceCreate(
+                serial="emulator-5554",
+                alias="Demo Pixel 8 (API 34)",
+                model="Pixel 8",
+                brand="Google",
+                android_version="14",
+                api_level="34",
+                resolution="1080x2400",
+                status=AndroidDeviceStatus.ONLINE,
+                is_emulator=True,
+            ),
+        )
+        android_page = AndroidPageService(db, settings=settings).analyze_and_save_page(
+            proj.id,
+            AndroidPageAnalyzeRequest(
+                page_name="优购商城登录页",
+                package_name="com.demo.shop",
+                activity_name=".ui.login.LoginActivity",
+                device_serial=android_dev.serial,
+                xml_content=SAMPLE_LOGIN_HIERARCHY_XML,
+            ),
+        )
+        android_ui_svc = AndroidUIService(db, settings=settings)
+        android_flow = android_ui_svc.design_ui_flow(
+            proj.id,
+            AndroidUIFlowDesignRequest(
+                page_id=android_page.page_id,
+                scenario_goal="验证手机号+密码登录主流程及未填项拦截",
+            ),
+        )
+        android_script = android_ui_svc.generate_ui_script(
+            proj.id,
+            AndroidCodegenRequest(
+                flow_id=android_flow.flow_id,
+                framework=AndroidFramework.APPIUM_UIAUTOMATOR2,
+                device_serial=android_dev.serial,
+            ),
+        )
+        android_ui_svc.update_script(
+            proj.id,
+            android_script.script_id,
+            AndroidScriptUpdate(review_status=SuiteReviewStatus.APPROVED),
+        )
+        android_exec_svc = AndroidExecutionService(db, settings=settings)
+        android_exec = android_exec_svc.execute_script(
+            proj.id,
+            android_script.script_id,
+            AndroidExecuteRequest(
+                mode=AndroidExecutionMode.DRY_RUN,
+                device_serial=android_dev.serial,
+                logcat_override=SAMPLE_LOGCAT_CONTENT,
+            ),
+        )
+        android_log = AndroidLogService(db, settings=settings).analyze_and_save_logcat(
+            proj.id,
+            AndroidLogAnalyzeRequest(
+                title="登录回归 Logcat 与崩溃/ANR 分析",
+                device_serial=android_dev.serial,
+                package_filter="com.demo.shop",
+                logcat_content=SAMPLE_LOGCAT_CONTENT,
+            ),
+        )
+        android_ai_diag = android_exec_svc.analyze_failure(
+            proj.id,
+            AndroidFailureAnalysisRequest(execution_id=android_exec.execution_id),
+        )
+
+        # v1.0.0 / v1.1.0: Export unified comprehensive Markdown quality report & standalone bundle
         md_report = ReportService(db).export_markdown_report(proj.id)
 
         export_dir = settings.data_dir / "demo_exports"
@@ -156,6 +248,7 @@ def run_demo() -> int:
             encoding="utf-8",
         )
         (export_dir / "test_generated.py").write_text(codegen.code, encoding="utf-8")
+        (export_dir / "test_android_appium.py").write_text(android_script.code, encoding="utf-8")
         (export_dir / "quality_report.md").write_bytes(md_report)
 
         print(f"[Demo OK] 项目: {proj.id} ({proj.name})")
@@ -190,6 +283,12 @@ def run_demo() -> int:
             f"  Mutation Testing: {mut_task.task_id} -> Score={mut_task.mutation_score}% "
             f"(Killed={mut_task.killed_count}, Survived={mut_task.survived_count}, "
             f"NotCovered={mut_task.not_covered_count})"
+        )
+        print(
+            f"  Android 自动化 (v1.1.0): 页面控件={len(android_page.elements)} | "
+            f"UI步骤={len(android_flow.steps)} | 脚本={android_script.script_id} | "
+            f"Dry-Run={android_exec.status} | Crash={android_log.crash_count} | "
+            f"ANR={android_log.anr_count} | AI归因={android_ai_diag.category.value}"
         )
         print(f"  导出文件目录: {Path(export_dir).resolve()}")
     return 0
