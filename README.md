@@ -1,5 +1,10 @@
 # AI Testcase Generator (v1.0.0)
 
+[![Quality Gate CI](https://github.com/wtaoboy/ai-testcase-generator/actions/workflows/ci.yml/badge.svg)](https://github.com/wtaoboy/ai-testcase-generator/actions/workflows/ci.yml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Release](https://img.shields.io/badge/release-v1.0.0-brightgreen.svg)](https://github.com/wtaoboy/ai-testcase-generator/releases/tag/v1.0.0)
+
 **AI 智能自动化测试设计与质量评估平台（完整本地可部署版）**
 
 基于《AI 智能自动化测试设计与质量评估平台 PRD V1.0》完整实现至 **v1.0.0** 里程碑，形成端到端可追溯、可评估、可持续优化的测试闭环：
@@ -16,7 +21,7 @@
 | **多格式需求解析** | 支持 `.pdf` / `.docx` / `.xlsx` / `.csv` / `.txt` / `.md` 与文本粘贴，保留来源位置并自动标记歧义 |
 | **AI 测试设计** | 10 大测试维度 + 7 种设计方法，结构化用例生成、版本管理、审核流转与 JSON/CSV/Excel 导出 |
 | **用例质量与覆盖追溯** | 8 项静态质量检查、可解释评分、`需求 → 测试点 → 用例` 覆盖追溯矩阵 |
-| **自动化代码生成 (v0.7.0)** | AI 生成可执行 `pytest + httpx` 测试套件（支持 `TARGET_BASE_URL` 直连或契约桩运行）、语法/静态/安全门禁与人工审核 |
+| **自动化代码生成 (v0.7.0)** | 支持真实源码单元测试（`unit_source`）与真实后端接口测试（`api_real`）双模式，内建语法/静态/安全门禁、交付前隔离预跑与人工审核 |
 | **隔离执行与受控修复 (v0.8.0)** | 隔离目录 + 脱敏环境 + 超时控制、5 种执行范围、全链路反向追溯、AST 断言守卫与 Diff 审计重跑 |
 | **Mutation Testing (v0.9.0)** | 6 大 AST 变异算子、基线行覆盖追踪、`Killed/Survived/Not Covered/Invalid` 分类、Mutation Score 与测试改进建议 |
 | **报告中心与热配置 (v1.0.0)** | 6 大汇总报告、通过率/变异分趋势图、Markdown/JSON 报告导出、Web 模型配置热更新与连通性测试 |
@@ -61,3 +66,9 @@ docker compose up --build -d
 ```powershell
 uv run python scripts/quality_check.py
 ```
+
+---
+
+## 开源协议
+
+本项目基于 [MIT License](LICENSE) 开源。
